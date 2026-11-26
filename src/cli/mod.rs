@@ -113,6 +113,8 @@ pub fn run() {
         return;
     };
     if matches!(command, Command::Serve) {
+        // The engine of a window: never mistaken for it in ps, top or pkill
+        crate::process_name::set("fili-mail-backend");
         if cli.json {
             Cli::command()
                 .error(
@@ -128,6 +130,7 @@ pub fn run() {
         return;
     }
     if matches!(command, Command::Daemon) {
+        crate::process_name::set("fili-mail-daemon");
         std::process::exit(crate::daemon::run());
     }
     #[cfg(all(feature = "agent", unix))]

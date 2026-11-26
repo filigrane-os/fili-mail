@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.1 (2026-11-26)
+
+- The daemon runs as `fili-mail-daemon` and the engine of a window as `fili-mail-backend` in ps, top and pkill (the kernel shows 15 characters: `fili-mail-daemo`, `fili-mail-backe`), so neither is mistaken for the window.
+
 ## 1.9.0 (2026-11-26)
 
 - The Window button of the header is the kit's (`fili-ui` v0.7.1): a click maximizes the column (niri's Mod+F) or gives it back its
