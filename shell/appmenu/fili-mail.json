@@ -25,6 +25,9 @@
     {
       "label": "Edit",
       "children": [
+        { "label": "Undo Send", "keys": "Ctrl+Z", "exec": "fili-mail ctl --pid %pid action undo-send" },
+        { "label": "Send Now", "exec": "fili-mail ctl --pid %pid action send-now" },
+        { "sep": true },
         { "label": "Copy", "keys": "Ctrl+C", "exec": "fili-mail ctl --pid %pid action copy" },
         { "label": "Select All", "keys": "Ctrl+A", "exec": "fili-mail ctl --pid %pid action select-all" }
       ]

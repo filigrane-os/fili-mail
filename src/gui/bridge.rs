@@ -297,12 +297,27 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "agendaOpened"]
         fn agenda_opened(self: Pin<&mut Facteur>, result: &QString);
-        // Send a message: fields = JSON {to, cc, bcc, subject, body} (address lists as strings);
-        // answered by `sent` (JSON result or {error})
+        // Send a message: fields = JSON {to, cc, bcc, subject, body} (address lists as strings), key = the draft it comes
+        // from. The message waits 10 s in the outbox first: `sendQueued` gives its {accountId, sendId, outbox} (or
+        // {error}) at once, then `sent` the end of it: delivered, failed or cancelled by `undoSend` (JSON result or {error})
         #[qinvokable]
-        fn send(self: Pin<&mut Facteur>, account: &QString, fields: &QString);
+        fn send(self: Pin<&mut Facteur>, key: &QString, account: &QString, fields: &QString);
         #[qsignal]
-        fn sent(self: Pin<&mut Facteur>, result: &QString);
+        #[cxx_name = "sendQueued"]
+        fn send_queued(self: Pin<&mut Facteur>, key: &QString, result: &QString);
+        #[qsignal]
+        fn sent(self: Pin<&mut Facteur>, key: &QString, result: &QString);
+        // Take back a message still waiting in the outbox; answered by `undoAnswered` ({} or {error}: too late, it left)
+        #[qinvokable]
+        #[cxx_name = "undoSend"]
+        fn undo_send(self: Pin<&mut Facteur>, key: &QString, account: &QString, send_id: &QString);
+        #[qsignal]
+        #[cxx_name = "undoAnswered"]
+        fn undo_answered(self: Pin<&mut Facteur>, key: &QString, result: &QString);
+        // Deliver at once what waits in the outbox of an account (Send Now, and before the window quits)
+        #[qinvokable]
+        #[cxx_name = "sendNow"]
+        fn send_now(self: &Facteur, account: &QString);
         // A menu command from `fili-mail ctl action NAME` (the fili-bar menu)
         #[qsignal]
         fn command(self: Pin<&mut Facteur>, name: &QString);
@@ -1419,16 +1434,50 @@ impl qobject::Facteur {
         QString::from(&format!("file://{home}/.local/share/filigrane/filigrane-mono-{shade}.svg"))
     }
 
-    pub fn send(self: Pin<&mut Self>, account: &QString, fields: &QString) {
-        let (account, fields) = (account.to_string(), fields.to_string());
+    pub fn send(self: Pin<&mut Self>, key: &QString, account: &QString, fields: &QString) {
+        let (key, account, fields) = (key.to_string(), account.to_string(), fields.to_string());
         let qt = self.qt_thread();
         let (runtime, session) = engine();
         runtime.spawn(async move {
-            let out = match send_message(session, &account, &fields).await {
-                Ok(v) => v.to_string(),
+            let mut queued = match queue_message(session, &account, &fields).await {
+                Ok(v) => v,
+                Err(e) => {
+                    let (out, k) = (error_json(e), key.clone());
+                    let _ = qt.queue(move |f| f.sent(&QString::from(&k), &QString::from(&out)));
+                    return;
+                }
+            };
+            let (out, k) = (queued.to_string(), key.clone());
+            let _ = qt.queue(move |f| f.send_queued(&QString::from(&k), &QString::from(&out)));
+            // Then wait for the end: delivered, failed, or taken back within the delay
+            let out = match session.finish_cli_send(&mut queued).await {
+                Ok(()) => queued.to_string(),
                 Err(e) => error_json(e),
             };
-            let _ = qt.queue(move |f| f.sent(&QString::from(&out)));
+            let _ = qt.queue(move |f| f.sent(&QString::from(&key), &QString::from(&out)));
+        });
+    }
+
+    pub fn undo_send(self: Pin<&mut Self>, key: &QString, account: &QString, send_id: &QString) {
+        let (key, params) = (key.to_string(), json!({"accountId": account.to_string(), "sendId": send_id.to_string()}));
+        let qt = self.qt_thread();
+        let (runtime, session) = engine();
+        runtime.spawn(async move {
+            let out = match session.dispatch("outbox.undo", &params).await {
+                Ok(_) => "{}".to_owned(),
+                Err(e) => error_json(e),
+            };
+            let _ = qt.queue(move |f| f.undo_answered(&QString::from(&key), &QString::from(&out)));
+        });
+    }
+
+    pub fn send_now(&self, account: &QString) {
+        let params = json!({"accountId": account.to_string()});
+        let (runtime, session) = engine();
+        runtime.spawn(async move {
+            if let Err(e) = session.dispatch("outbox.flush", &params).await {
+                log::warn!("send now: {e}");
+            }
         });
     }
 }
@@ -1537,7 +1586,8 @@ fn attachments_with_size(list: &Value) -> Vec<Value> {
     out
 }
 
-async fn send_message(session: &Session, account: &str, fields: &str) -> Result<Value, &'static str> {
+/// Hand a message to the outbox: it leaves after the undo delay (`outbox::set_send_delay`).
+async fn queue_message(session: &Session, account: &str, fields: &str) -> Result<Value, &'static str> {
     let fields: Value = serde_json::from_str(fields).map_err(|_| "invalid_params")?;
     let text = |name: &str| fields[name].as_str().unwrap_or("").to_owned();
     let params = json!({
@@ -1553,9 +1603,7 @@ async fn send_message(session: &Session, account: &str, fields: &str) -> Result<
         "references": text("references"),
         "execute": true,
     });
-    let mut result = session.dispatch("mail.send", &params).await?;
-    session.finish_cli_send(&mut result).await?;
-    Ok(result)
+    session.dispatch("mail.send", &params).await
 }
 
 fn host_is_local(url: &reqwest::Url) -> bool {

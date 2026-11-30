@@ -9,7 +9,7 @@ root = pathlib.Path(__file__).resolve().parents[1]
 menu = json.loads((root / "shell/appmenu/fili-mail.json").read_text())
 qml_files = {f.name: f.read_text() for f in (root / "qml").glob("*.qml")}
 qml = qml_files["Main.qml"]
-body = qml[qml.index("function onCommand(name)"):qml.index("function onSent(json)")]
+body = qml[qml.index("function onCommand(name)"):qml.index("function onSendQueued(key, json)")]
 actions = set(re.findall(r'name === "([a-z-]+)"', body))
 # The mailboxes ({ "inbox": "inbox", ... }) and the operations on the selected message (win.doAct) have no `name ===` of their own
 boxes = re.search(r"const boxes = \{([^}]*)\}", body)
