@@ -50,6 +50,52 @@ pub fn is_mailto(arg: &str) -> bool {
     arg.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("mailto:")) && arg.len() <= 4000 && !arg.chars().any(char::is_control)
 }
 
+/// What a window command line asks for: a new message from a `mailto:` link and/or with files attached
+/// (`fili-mail --attach FILE`, used by the Share sheet of the other applications).
+#[derive(Debug, Default, PartialEq)]
+pub struct Compose {
+    pub mailto: Option<String>,
+    pub files: Vec<PathBuf>,
+}
+
+impl Compose {
+    pub fn is_empty(&self) -> bool {
+        self.mailto.is_none() && self.files.is_empty()
+    }
+    /// The form the window reads (ctl verb `compose`, $FILI_MAILTO at start): `compose:{"mailto":…,"files":[…]}`
+    pub fn to_command(&self) -> String {
+        let files: Vec<String> = self.files.iter().map(|f| f.to_string_lossy().into_owned()).collect();
+        format!("compose:{}", serde_json::json!({ "mailto": self.mailto.clone().unwrap_or_default(), "files": files }))
+    }
+}
+
+/// The arguments of a window command line (flags, a `mailto:` link, `--attach FILE` or `--attach=FILE`, repeatable):
+/// None when one of them is something else (then it is the command-line client). Relative files are taken from `cwd`.
+pub fn window_args(args: &[String], cwd: &std::path::Path) -> Option<Compose> {
+    let mut c = Compose::default();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if is_flag(a) {
+            continue;
+        }
+        if is_mailto(a) {
+            c.mailto = Some(a.clone());
+        } else if a == "--attach" {
+            c.files.push(cwd.join(it.next()?));
+        } else if let Some(f) = a.strip_prefix("--attach=") {
+            c.files.push(cwd.join(f));
+        } else {
+            return None;
+        }
+    }
+    Some(c)
+}
+
+/// A file the window may attach: a regular file whose path has no control character (the ctl line is one line)
+pub fn attachable(path: &std::path::Path) -> bool {
+    !path.to_string_lossy().chars().any(char::is_control) && path.is_file()
+}
+
 /// The window flags of the command line (`fili-mail --no-header`): they open the window like no argument does.
 pub fn is_flag(arg: &str) -> bool {
     matches!(arg, "--header" | "--no-header" | "--footer" | "--no-footer" | "--attention" | "--no-attention")
@@ -139,6 +185,20 @@ mod tests {
     fn window_flags_are_recognised() {
         assert!(is_flag("--no-footer") && is_flag("--header"));
         assert!(!is_flag("--version") && !is_flag("ctl"));
+    }
+
+    #[test]
+    fn attach_arguments_make_a_new_message() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let cwd = std::path::Path::new("/home/ana");
+        assert_eq!(window_args(&a(&[]), cwd), Some(Compose::default()));
+        let c = window_args(&a(&["--no-header", "--attach", "doc.pdf", "--attach=/tmp/b.png", "mailto:x@example.org"]), cwd).unwrap();
+        assert_eq!(c.files, vec![PathBuf::from("/home/ana/doc.pdf"), PathBuf::from("/tmp/b.png")]);
+        assert_eq!(c.mailto.as_deref(), Some("mailto:x@example.org"));
+        assert!(c.to_command().starts_with("compose:{") && c.to_command().contains("/home/ana/doc.pdf"));
+        assert_eq!(window_args(&a(&["--attach"]), cwd), None);
+        assert_eq!(window_args(&a(&["list"]), cwd), None);
+        assert!(!attachable(std::path::Path::new("/nonexistent/x")) && !attachable(std::path::Path::new("/tmp")));
     }
 
     #[test]

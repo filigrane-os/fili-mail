@@ -548,8 +548,15 @@ ApplicationWindow {
         openDraft(kind === "new" ? account : selectedRef.acct, draft, "");
     }
 
-    // A mailto: link (the desktop's mail handler): a new message with its recipients, subject and text
-    function openMailto(url) {
+    // A mailto: link or a compose: command (fili-mail --attach FILE, the Share sheet of the other applications)
+    function openLink(link) {
+        if (!link.startsWith("compose:")) { openMailto(link, []); return }
+        let c = {};
+        try { c = JSON.parse(link.slice(8)) } catch (e) { return }
+        openMailto(c.mailto || "mailto:", c.files || []);
+    }
+    // A mailto: link (the desktop's mail handler): a new message with its recipients, subject and text, and `files` attached
+    function openMailto(url, files) {
         const acc = account !== "" ? account : (accounts.length > 0 ? accounts[0].id : "");
         if (acc === "") return;
         const dec = t => { try { return decodeURIComponent(t) } catch (e) { return t } };
@@ -563,6 +570,7 @@ ApplicationWindow {
             if (key === "to") draft.to = draft.to ? draft.to + ", " + value : value;
             else if (key === "cc" || key === "bcc" || key === "subject" || key === "body") draft[key] = value;
         }
+        draft.files = (files || []).map(p => ({ path: p, name: p.split("/").pop() }));
         openDraft(acc, draft, "");
     }
 
@@ -1138,7 +1146,7 @@ ApplicationWindow {
         }
         // Menu of the fili-bar (fili-mail ctl action NAME)
         function onCommand(name) {
-            if (name.startsWith("mailto:")) { win.openMailto(name); return }
+            if (name.startsWith("mailto:") || name.startsWith("compose:")) { win.openLink(name); return }
             const boxes = { "inbox": "inbox", "all-inboxes": "all", "all-unread": "allunread", "unread-box": "unread", "starred": "starred", "sent": "sent", "drafts": "drafts", "archive-box": "archive", "spam-box": "spam", "trash-box": "trash" };
             const onMessage = !win.adding && !win.composing && win.selectedId !== "";
             if (name === "about") aboutCard.show();
@@ -1350,7 +1358,7 @@ ApplicationWindow {
         // The window opens on Inbox > All: the inboxes of every account together
         if (accounts.length > 0) mailbox = "all";
         const link = Facteur.takeMailto();
-        if (link !== "") openMailto(link);
+        if (link !== "") openLink(link);
         visit();
         refresh();
     }
