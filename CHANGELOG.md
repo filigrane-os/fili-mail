@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11.0 (2026-11-30)
+
+- Undo Send: a sent message waits 10 s in the outbox before it leaves. The footer counts down with Undo and Send Now (also
+  Ctrl+Z and Edit > Undo Send / Send Now in the bar menu); Undo, or a failed delivery, opens the message card again as it
+  was. Quitting with a message still waiting sends it first. Several messages can wait at once.
+- Addresses of the reader header (From, To, Cc) show the name and the address; a click opens a menu: Copy Address, Copy
+  Name and Address, Copy All Addresses of the line, New Message to…, Show all messages from this address. Cc has its own
+  line, and a long list folds after six addresses ("+N more").
+
 ## 1.10.0 (2026-11-30)
 
 The "night ink" look, on the `fili-ui` kit v0.9.0:

@@ -37,6 +37,9 @@ Rectangle {
     signal forward()
     signal filterSender()
     signal senderMenu(real x, real y)
+    // Click on an address of the header (From, To, Cc), at (x, y) in the window: copy it, write to it… `group` holds
+    // every address of its line (copy them all)
+    signal addressMenu(real x, real y, var address, var group)
     signal trashSender()
     signal loadImages()
     signal unsubscribe(string url)
@@ -94,6 +97,76 @@ Rectangle {
     }
     function names(list) {
         return (list || []).map(a => a.display || a.email).join(", ");
+    }
+    // One address of the header: the name, then the address in the secondary colour; a click opens its menu
+    component Address: Text {
+        id: addressText
+        required property var address
+        property var group: [address]
+        property bool strong: false
+        property bool comma: false
+        signal menu(real x, real y, var address, var group)
+        function esc(t) { return String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+        textFormat: Text.StyledText
+        text: {
+            const a = address || {}, name = a.display || a.email || "";
+            const shown = strong ? "<b>" + esc(name) + "</b>" : esc(name);
+            const mail = a.display && a.email ? " <font color=\"" + FiliTheme.textSecondary + "\">&lt;" + esc(a.email) + "&gt;</font>" : "";
+            return shown + mail + (comma ? "," : "");
+        }
+        elide: Text.ElideRight
+        font.family: FiliTheme.font
+        font.pixelSize: FiliTheme.size
+        font.underline: addressArea.containsMouse
+        color: FiliTheme.text
+        MouseArea {
+            id: addressArea
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: !!addressText.address && !!addressText.address.email
+            cursorShape: Qt.PointingHandCursor
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: mouse => {
+                const p = addressText.mapToItem(null, mouse.button === Qt.RightButton ? mouse.x : 0, mouse.button === Qt.RightButton ? mouse.y : addressText.height);
+                addressText.menu(p.x, p.y, addressText.address, addressText.group);
+            }
+        }
+    }
+    // A line of addresses (To, Cc): they wrap; past six, a "+N" opens the rest
+    component AddressLine: Row {
+        id: line
+        required property string label
+        required property var list
+        property bool expanded: false
+        signal menu(real x, real y, var address, var group)
+        width: parent.width
+        spacing: FiliTheme.space3
+        visible: (list || []).length > 0
+        Text { width: 44; text: line.label; font.family: FiliTheme.font; font.pixelSize: FiliTheme.sizeList; color: FiliTheme.textSecondary }
+        Flow {
+            width: Math.max(0, parent.width - 44 - parent.spacing)
+            spacing: FiliTheme.space2
+            Repeater {
+                model: line.expanded ? line.list : (line.list || []).slice(0, 6)
+                delegate: Address {
+                    required property var modelData
+                    required property int index
+                    address: modelData
+                    group: line.list
+                    comma: index < (line.list || []).length - 1
+                    width: Math.min(implicitWidth, parent.width)
+                    onMenu: (x, y, address, group) => line.menu(x, y, address, group)
+                }
+            }
+            Text {
+                visible: !line.expanded && (line.list || []).length > 6
+                text: Facteur.tr("+%1 more").replace("%1", (line.list || []).length - 6)
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.size
+                color: FiliTheme.accentColor
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: line.expanded = true }
+            }
+        }
     }
 
     FiliEmptyState {
@@ -184,14 +257,16 @@ Rectangle {
                         width: parent.width
                         spacing: FiliTheme.space3
                         Text { id: fromLabel; width: 44; text: Facteur.tr("From"); font.family: FiliTheme.font; font.pixelSize: FiliTheme.sizeList; color: FiliTheme.textSecondary }
-                        Text {
+                        Item {
                             width: Math.max(0, parent.width - 44 - 3 * 24 - 4 * parent.spacing - (when.visible ? when.width + parent.spacing : 0))
-                            textFormat: Text.StyledText
-                            text: reader.summary ? "<b>" + (reader.summary.from.display || reader.summary.from.email) + "</b>" + (reader.summary.from.display ? " &lt;" + reader.summary.from.email + "&gt;" : "") : ""
-                            elide: Text.ElideRight
-                            font.family: FiliTheme.font
-                            font.pixelSize: FiliTheme.size
-                            color: FiliTheme.text
+                            height: fromAddress.height
+                            Address {
+                                id: fromAddress
+                                address: reader.summary ? reader.summary.from : null
+                                strong: true
+                                width: Math.min(implicitWidth, parent.width)
+                                onMenu: (x, y, address, group) => reader.addressMenu(x, y, address, group)
+                            }
                         }
                         // Every message from this sender (fills the search field with from:address)
                         FiliIconButton {
@@ -230,19 +305,8 @@ Rectangle {
                             color: FiliTheme.textSecondary
                         }
                     }
-                    Row {
-                        width: parent.width
-                        spacing: FiliTheme.space3
-                        Text { width: 44; text: Facteur.tr("To"); font.family: FiliTheme.font; font.pixelSize: FiliTheme.sizeList; color: FiliTheme.textSecondary }
-                        Text {
-                            width: Math.max(0, parent.width - 44 - parent.spacing)
-                            text: reader.summary ? reader.names(reader.summary.to) + (reader.summary.cc && reader.summary.cc.length > 0 ? "   " + Facteur.tr("Cc") + ": " + reader.names(reader.summary.cc) : "") : ""
-                            elide: Text.ElideRight
-                            font.family: FiliTheme.font
-                            font.pixelSize: FiliTheme.size
-                            color: FiliTheme.text
-                        }
-                    }
+                    AddressLine { label: Facteur.tr("To"); list: reader.summary ? reader.summary.to || [] : []; onMenu: (x, y, address, group) => reader.addressMenu(x, y, address, group) }
+                    AddressLine { label: Facteur.tr("Cc"); list: reader.summary ? reader.summary.cc || [] : []; onMenu: (x, y, address, group) => reader.addressMenu(x, y, address, group) }
                     Text {
                         visible: frame.narrow
                         width: parent.width

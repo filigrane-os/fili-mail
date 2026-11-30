@@ -37,7 +37,7 @@ ApplicationWindow {
     property bool searchOpen: false
     readonly property bool mainView: !adding && accounts.length > 0
     readonly property bool headerShown: mainView && (showHeader || searchOpen || searchInput.text !== "")
-    readonly property bool footerShown: mainView && (showFooter || notice !== "" || attending)
+    readonly property bool footerShown: mainView && (showFooter || notice !== "" || attending || pendingSends.count > 0 || flashText !== "")
     function openSearch() {
         searchOpen = true;
         searchInput.focusField();
@@ -284,6 +284,27 @@ ApplicationWindow {
             : [{ id: "edit", label: Facteur.tr("Edit label…") }, { id: "delete", label: Facteur.tr("Delete label…"), danger: true }];
         popup.openAt(x, y, entries);
     }
+    // An address of the reader's header: copy it (alone, with its name, or the whole line), write to it, its messages
+    function fullAddress(a) { return a.display && a.display !== a.email ? (/[,;"<>@]/.test(a.display) ? "\"" + a.display.replace(/"/g, "") + "\"" : a.display) + " <" + a.email + ">" : a.email }
+    function openAddressMenu(x, y, address, group) {
+        contextKind = "address";
+        contextData = { address: address, group: (group || []).filter(a => !!a.email) };
+        const entries = [{ id: "copy-address", label: Facteur.tr("Copy Address") }];
+        if (address.display && address.display !== address.email) entries.push({ id: "copy-full", label: Facteur.tr("Copy Name and Address") });
+        if (contextData.group.length > 1) entries.push({ id: "copy-all", label: Facteur.tr("Copy All %1 Addresses").replace("%1", contextData.group.length) });
+        entries.push({ id: "write", label: Facteur.tr("New Message to %1").replace("%1", address.display || address.email) });
+        entries.push({ id: "filter", label: Facteur.tr("Show all messages from this address") });
+        popup.openAt(x, y, entries);
+    }
+    function runAddress(id) {
+        const a = contextData.address;
+        const copied = t => { Facteur.copyText(t); flashText = Facteur.tr("Copied: %1").replace("%1", t); flashClear.restart() };
+        if (id === "copy-address") copied(a.email);
+        else if (id === "copy-full") copied(fullAddress(a));
+        else if (id === "copy-all") copied(contextData.group.map(fullAddress).join(", "));
+        else if (id === "write") openDraft(account !== "" ? account : selectedRef.acct, { to: a.email }, "");
+        else if (id === "filter") filterSender(a.email);
+    }
     // Right click on the page of a message: link, picture and selection actions
     function openPageMenu(x, y, link, image) {
         contextKind = "page";
@@ -385,6 +406,8 @@ ApplicationWindow {
                 bulkText = Facteur.tr("Looking for the messages of %1…").replace("%1", contextData.label);
                 Facteur.markBoxRead(contextData.account, contextData.box);
             }
+        } else if (contextKind === "address") {
+            runAddress(id);
         } else if (contextKind === "page") {
             reader.pageAction(id, contextData);
         } else if (contextKind === "catpick") {
@@ -481,6 +504,9 @@ ApplicationWindow {
     property string removing: ""
     // A short word under the list when an action failed
     property string notice: ""
+    // "Message sent", "Copied: …": a few seconds in the footer
+    property string flashText: ""
+    Timer { id: flashClear; interval: 4000; onTriggered: win.flashText = "" }
     // A notice that is not an error links to a folder (where a file was saved); errors have none
     property string noticeFolder: ""
     onNoticeChanged: if (notice === "") noticeFolder = ""
@@ -491,9 +517,47 @@ ApplicationWindow {
     // The cards are one frame with a tab each; the frame is reduced to its header bar when minimised
     property bool dockMinimized: false
     readonly property bool composing: activeDraft !== "" && !dockMinimized
-    property bool sending: false
-    property string sendingKey: ""
     ListModel { id: draftModel }
+    // Messages sent from a card and not yet delivered: they wait out the undo delay in the outbox (10 s, footer: Undo,
+    // Send Now). key = the draft, kept on this computer until the message has left; sendId once the outbox has it;
+    // due = when it leaves (ms). Undo, or a failure, opens the card again.
+    ListModel { id: pendingSends }
+    property real nowMs: Date.now()
+    Timer { running: pendingSends.count > 0; interval: 250; repeat: true; onTriggered: win.nowMs = Date.now() }
+    function pendingIndex(key) {
+        for (let i = 0; i < pendingSends.count; i++)
+            if (pendingSends.get(i).key === key) return i;
+        return -1;
+    }
+    property int pendingRevision: 0
+    readonly property var lastPending: pendingRevision >= 0 && pendingSends.count > 0 ? pendingSends.get(pendingSends.count - 1) : null
+    function sendMessage(key, acc, kept, outgoing) {
+        if (pendingIndex(key) >= 0) return;
+        keepDraft(key, acc, kept);
+        pendingSends.append({ key: key, account: acc, sendId: "", due: 0, to: outgoing.to || outgoing.cc || outgoing.bcc || "" });
+        closeDraft(key, false);
+        notice = "";
+        Facteur.send(key, acc, JSON.stringify(outgoing));
+    }
+    function undoSend() {
+        const p = lastPending;
+        if (p && p.sendId !== "") Facteur.undoSend(p.key, p.account, p.sendId);
+    }
+    function sendNow() {
+        const done = {};
+        for (let i = 0; i < pendingSends.count; i++) {
+            const acc = pendingSends.get(i).account;
+            if (!done[acc]) { done[acc] = true; Facteur.sendNow(acc) }
+        }
+    }
+    // Quitting with messages in the outbox: they leave first (a queued message is never sent by a later run)
+    property bool quitting: false
+    function quit() {
+        if (pendingSends.count === 0) { Qt.quit(); return }
+        quitting = true;
+        sendNow();
+    }
+    onClosing: close => { if (pendingSends.count > 0) { close.accepted = false; quit() } }
 
     ListModel { id: messages }
 
@@ -604,7 +668,7 @@ ApplicationWindow {
         for (let i = messages.count - 1; i >= 0; i--)
             if (messages.get(i).id.startsWith("draft:")) messages.remove(i);
         if (mailbox !== "drafts" || query !== "" || account === "") return;
-        const mine = localDrafts().filter(d => d.account === account).sort((a, b) => b.savedAt - a.savedAt);
+        const mine = localDrafts().filter(d => d.account === account && pendingIndex(d.key) < 0).sort((a, b) => b.savedAt - a.savedAt);
         mine.forEach((d, i) => messages.insert(i, { id: "draft:" + d.key, acct: "", date: "", attach: false, labels: "[]", from: Facteur.tr("Draft"), email: "", subject: d.subject || Facteur.tr("(no subject)"), snippet: "", time: d.to || "", unread: false, starred: false, checked: false }));
     }
     function openLocalDraft(id) {
@@ -1144,7 +1208,7 @@ ApplicationWindow {
             if (name === "about") aboutCard.show();
             else if (name === "empty-trash") win.askEmptyTrash(win.account);
             else if (name === "shortcuts") shortcutsCard.show();
-            else if (name === "close") Qt.quit();
+            else if (name === "close") win.quit();
             else if (name === "window-actions") { if (win.mainView) windowPanel.visible ? windowPanel.close() : windowPanel.open() }
             else if (name === "toggle-header") win.showHeader = !win.showHeader;
             else if (name === "toggle-footer") win.showFooter = !win.showFooter;
@@ -1162,23 +1226,49 @@ ApplicationWindow {
             else if (name === "refresh") win.refresh();
             else if (name === "add-to-agenda") { if (onMessage) win.addToAgenda() }
             else if (name === "load-pictures") { if (reader.remoteImages > 0 && !reader.loadingImages) { reader.loadingImages = true; Facteur.loadImages(win.selectedRef.acct, win.selectedRef.id) } }
+            else if (name === "undo-send") win.undoSend();
+            else if (name === "send-now") win.sendNow();
             else if (name === "copy") { if (!win.composing && !win.adding) reader.copySelection() }
             else if (name === "select-all") { if (!win.composing && !win.adding) reader.selectAllText() }
             else if (boxes[name]) { win.adding = false; win.mailbox = boxes[name] }
             else if (onMessage) win.doAct(name, win.selectedId);
         }
-        function onSent(json) {
-            const key = win.sendingKey;
-            win.sending = false;
-            win.sendingKey = "";
+        function onSendQueued(key, json) {
+            const i = win.pendingIndex(key), r = JSON.parse(json);
+            if (i < 0 || r.error) return; // an error comes again through `sent`
+            const entry = (r.outbox && r.outbox.entries || []).find(e => e.id === r.sendId);
+            pendingSends.setProperty(i, "sendId", r.sendId || "");
+            pendingSends.setProperty(i, "due", entry && entry.dueAt ? entry.dueAt : Date.now() + 10000);
+            win.pendingRevision++;
+        }
+        function onSent(key, json) {
+            const i = win.pendingIndex(key);
+            const p = i >= 0 ? pendingSends.get(i) : null;
+            const acc = p ? p.account : "";
+            if (i >= 0) pendingSends.remove(i);
             const r = JSON.parse(json);
-            if (r.error) {
-                const card = dock.cardOf(key);
-                if (card) card.error = win.errorText(r.error);
-                return;
+            const entry = !r.error && r.outbox ? (r.outbox.entries || []).find(e => e.id === r.sendId) : null;
+            const state = entry ? entry.state : (r.error ? "error" : "sent");
+            if (state === "sent") {
+                Facteur.deleteDraft(key);
+                win.notice = "";
+                win.flashText = Facteur.tr("Message sent");
+                flashClear.restart();
+            } else {
+                // Taken back or not delivered: the card again, as it was
+                const d = win.localDrafts().find(x => x.key === key);
+                if (d) win.openDraft(d.account, d, key);
+                if (state !== "cancelled") {
+                    const why = r.error ? win.errorText(r.error) : state === "unknown" ? Facteur.tr("The server did not confirm the delivery: check the Sent folder before sending again.") : win.errorText(entry && entry.error || "send_failed");
+                    Qt.callLater(() => { const c = dock.cardOf(key); if (c) c.error = why; else win.notice = why; });
+                }
             }
-            win.closeDraft(key, true);
-            win.notice = "";
+            win.showLocalDrafts();
+            if (win.quitting && pendingSends.count === 0) Qt.quit();
+        }
+        function onUndoAnswered(key, json) {
+            const r = JSON.parse(json);
+            if (r.error) win.notice = Facteur.tr("Too late: the message has already left.");
         }
         function onOpened(id, json) {
             if (id !== win.selectedRef.id)
@@ -1361,7 +1451,9 @@ ApplicationWindow {
     onCategoryChanged: { if (categoriesOn()) { messages.clear(); selectedId = ""; reader.summary = null; refresh() } }
     onQueryChanged: { messages.clear(); selectedId = ""; reader.summary = null; visit(); refresh() }
 
-    Shortcut { sequences: ["Ctrl+Q", "Ctrl+W"]; onActivated: Qt.quit() }
+    Shortcut { sequences: ["Ctrl+Q", "Ctrl+W"]; onActivated: win.quit() }
+    // Take back the message just sent (a text field being edited keeps Ctrl+Z for itself)
+    Shortcut { sequence: "Ctrl+Z"; enabled: win.lastPending !== null && win.lastPending.sendId !== ""; onActivated: win.undoSend() }
     // Keyboard: the three panes (F6 / Shift+F6 go round them, Alt+1 2 3 go straight), the tabs, the filter, the layout
     Shortcut { sequences: ["F6"]; enabled: !win.adding && win.account !== ""; onActivated: win.focusPane(win.pane + 1) }
     Shortcut { sequences: ["Shift+F6"]; enabled: !win.adding && win.account !== ""; onActivated: win.focusPane(win.pane - 1) }
@@ -1519,7 +1611,7 @@ ApplicationWindow {
                 height: 16
                 color: closeArea.containsMouse ? "#ffffff" : win.attending ? win.onAccent : FiliTheme.text
             }
-            MouseArea { id: closeArea; anchors.fill: parent; hoverEnabled: true; onClicked: Qt.quit() }
+            MouseArea { id: closeArea; anchors.fill: parent; hoverEnabled: true; onClicked: win.quit() }
             Accessible.role: Accessible.Button
             Accessible.name: Facteur.tr("Close window")
         }
@@ -1678,6 +1770,7 @@ ApplicationWindow {
                     onSaveAllAttachments: Facteur.saveAllAttachments(win.selectedRef.acct, win.selectedRef.id, JSON.stringify(reader.attachments.filter(a => !!a.attachmentId).map(a => ({ attachmentId: a.attachmentId, filename: a.filename }))))
                     onSaveAttachment: index => Facteur.saveAttachment(win.selectedRef.acct, win.selectedRef.id, reader.attachments[index].attachmentId, reader.attachments[index].filename)
                     onPageMenu: (x, y, link, image) => win.openPageMenu(x, y, link, image)
+                    onAddressMenu: (x, y, address, group) => { const p = popup.mapFromItem(null, x, y); win.openAddressMenu(p.x, p.y, address, group) }
                     onSenderMenu: (x, y) => { const p = popup.mapFromItem(null, x, y); win.openSenderMenu(p.x, p.y) }
                     onTrashSender: win.actSender("trash", win.selectedRef.acct, reader.summary ? reader.summary.from.email : "")
                     onFilterSender: win.filterSender(reader.summary ? reader.summary.from.email : "")
@@ -1745,6 +1838,55 @@ ApplicationWindow {
                 color: win.onAccent
             }
             MouseArea { anchors.fill: parent; onClicked: win.attentionText = "" }
+        }
+        // A sent message waiting out its undo delay (then "Message sent" for a moment), over the usual content
+        Rectangle {
+            id: sendBand
+            visible: pendingSends.count > 0 || win.flashText !== ""
+            anchors { fill: parent; topMargin: FiliTheme.borderWidth }
+            z: 3
+            color: FiliTheme.backgroundDeep
+            readonly property var p: win.lastPending
+            readonly property int secondsLeft: p && p.due > 0 ? Math.max(0, Math.ceil((p.due - win.nowMs) / 1000)) : -1
+            Text {
+                anchors { left: parent.left; leftMargin: FiliTheme.margin; right: sendActions.left; rightMargin: FiliTheme.margin; verticalCenter: parent.verticalCenter }
+                elide: Text.ElideRight
+                text: {
+                    const p = sendBand.p;
+                    if (!p) return win.flashText;
+                    const more = pendingSends.count > 1 ? "  ·  " + Facteur.tr("%1 messages waiting").replace("%1", pendingSends.count) : "";
+                    if (sendBand.secondsLeft > 0) return Facteur.tr("Sending to %1 in %2 s").replace("%1", p.to).replace("%2", sendBand.secondsLeft) + more;
+                    return Facteur.tr("Sending to %1…").replace("%1", p.to) + more;
+                }
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeSmall
+                color: FiliTheme.text
+            }
+            Row {
+                id: sendActions
+                anchors { right: parent.right; rightMargin: FiliTheme.margin; verticalCenter: parent.verticalCenter }
+                spacing: FiliTheme.space3
+                visible: sendBand.secondsLeft > 0 && !win.quitting
+                Repeater {
+                    model: [{ id: "undo", label: Facteur.tr("Undo") }, { id: "now", label: Facteur.tr("Send Now") }]
+                    delegate: Text {
+                        required property var modelData
+                        text: modelData.label
+                        font.family: FiliTheme.font
+                        font.pixelSize: FiliTheme.sizeSmall
+                        font.weight: FiliTheme.weightAccent
+                        font.underline: linkArea.containsMouse
+                        color: FiliTheme.accentColor
+                        MouseArea {
+                            id: linkArea
+                            anchors { fill: parent; margins: -4 }
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: parent.modelData.id === "undo" ? win.undoSend() : win.sendNow()
+                        }
+                    }
+                }
+            }
         }
         Text {
             id: where
@@ -1821,7 +1963,6 @@ ApplicationWindow {
                     roomHeight: dock.height
                     minimized: win.dockMinimized
                     current: win.activeDraft === slot.key && !win.dockMinimized
-                    busy: win.sending && win.sendingKey === slot.key
                     from: slot.account.replace(/^[a-z]+:/, "")
                     Component.onCompleted: open(JSON.parse(slot.init), win.composing && win.activeDraft === slot.key)
                     onTitleChanged: draftModel.setProperty(slot.index, "title", title)
@@ -1836,13 +1977,7 @@ ApplicationWindow {
                     onEdited: fields => { win.keepDraft(slot.key, slot.account, fields); savedAt = "now" }
                     onCancelled: { win.keepDraft(slot.key, slot.account, fields()); win.closeDraft(slot.key, false) }
                     onDiscarded: win.closeDraft(slot.key, true)
-                    onSubmitted: fields => {
-                        if (win.sending) { error = Facteur.tr("Another message is being sent."); return }
-                        win.sending = true;
-                        win.sendingKey = slot.key;
-                        error = "";
-                        Facteur.send(slot.account, JSON.stringify(fields));
-                    }
+                    onSubmitted: fields => { error = ""; win.sendMessage(slot.key, slot.account, card.fields(), fields) }
                 }
             }
         }
