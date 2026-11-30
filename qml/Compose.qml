@@ -349,7 +349,7 @@ Rectangle {
             height: 40
             Text { id: fromLabel; anchors.verticalCenter: parent.verticalCenter; text: Facteur.tr("From"); font.family: FiliTheme.font; font.pixelSize: FiliTheme.size; color: FiliTheme.muted }
             Text { anchors { left: fromLabel.right; leftMargin: FiliTheme.space3; right: parent.right; verticalCenter: parent.verticalCenter } text: compose.from; elide: Text.ElideRight; font.family: FiliTheme.font; font.pixelSize: FiliTheme.size; color: FiliTheme.text }
-            Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.border }
+            Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.divider }
         }
         Item {
             width: parent.width
@@ -598,7 +598,7 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: 52
         color: FiliTheme.surface
-        Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: FiliTheme.borderWidth; color: FiliTheme.border }
+        Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: FiliTheme.borderWidth; color: FiliTheme.divider }
         Row {
             anchors { left: parent.left; leftMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
             spacing: 2

@@ -1,4 +1,5 @@
-// Messages of the mailbox: one dense row each (sender and time, subject and preview), unread in bold with a dot.
+// Messages of the mailbox: a row of three lines each (sender, account and labels, time; subject; the start of the text), unread
+// with a dot and the sender in bold.
 import QtQuick
 import Fili.UI
 import Fili.Mail
@@ -47,6 +48,9 @@ Rectangle {
     }
     signal clearChecks()
     property int checkedCount: 0
+    // State of the ticked rows, for the buttons of the selection band: one is unread, all are starred
+    property bool checkedAnyUnread: false
+    property bool checkedAllStarred: false
     // The end of the list is near: the next page can be fetched
     signal nearEnd()
 
@@ -84,12 +88,12 @@ Rectangle {
     Rectangle {
         id: head
         anchors { left: parent.left; right: parent.right; top: banner.bottom }
-        height: 30
+        height: 40
         color: FiliTheme.background
         readonly property bool all: view.count > 0 && list.checkedCount === view.count
         readonly property bool some: list.checkedCount > 0 && !all
         Rectangle {
-            x: FiliTheme.space2
+            x: FiliTheme.space3 + 3
             anchors.verticalCenter: parent.verticalCenter
             width: 14; height: 14; radius: 3
             color: head.all || head.some ? FiliTheme.accentColor : FiliTheme.surface
@@ -99,7 +103,9 @@ Rectangle {
             Rectangle { visible: head.some; anchors.centerIn: parent; width: 8; height: 2; color: FiliTheme.background }
         }
         Text {
-            x: FiliTheme.space2 + 28
+            x: FiliTheme.space3 + 26
+            width: selTools.x - x - FiliTheme.space2
+            elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
             text: list.checkedCount > 0 ? Facteur.tr("%1 selected").replace("%1", list.checkedCount) : Facteur.tr("Select all")
             font.family: FiliTheme.font
@@ -107,7 +113,20 @@ Rectangle {
             color: FiliTheme.textSecondary
         }
         MouseArea { anchors.fill: parent; enabled: view.count > 0; onClicked: head.all || head.some ? list.clearChecks() : list.checkAll() }
-        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.border }
+        Row { // what to do with the ticked messages, on the right of the band that counts them
+            id: selTools
+            visible: list.checkedCount > 0
+            x: visible ? parent.width - width - FiliTheme.space2 : parent.width
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: FiliTheme.space1
+            FiliIconButton { name: list.checkedAnyUnread ? "mail-open" : "mail"; tip: list.checkedAnyUnread ? Facteur.tr("Mark as read") : Facteur.tr("Mark as unread"); onClicked: list.act(list.checkedAnyUnread ? "read" : "unread") }
+            FiliIconButton { name: "archive"; tip: Facteur.tr("Archive message"); onClicked: list.act("archive") }
+            FiliIconButton { visible: !list.inTrash; name: "trash"; tip: Facteur.tr("Move to trash"); onClicked: list.act("trash") }
+            FiliIconButton { visible: list.canEmptyTrash; name: "trash"; tip: Facteur.tr("Empty Trash"); onClicked: list.emptyTrash() }
+            FiliIconButton { name: "spam"; tip: Facteur.tr("Mark as spam"); onClicked: list.act("spam") }
+            FiliIconButton { name: "star"; filled: list.checkedAllStarred; tip: list.checkedAllStarred ? Facteur.tr("Remove star") : Facteur.tr("Star message"); onClicked: list.act(list.checkedAllStarred ? "unstar" : "star") }
+        }
+        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.divider }
     }
 
     ListView {
@@ -133,21 +152,24 @@ Rectangle {
             }
             // The account of the row: its own, else the one its id carries ("<account>\u001f<id>")
             readonly property string acct: model.acct !== "" ? model.acct : model.id.indexOf("\u001f") > 0 ? model.id.slice(0, model.id.indexOf("\u001f")) : ""
-            readonly property bool thirdLine: list.showAccount || chips.length > 0
-            height: thirdLine ? 70 : 52
+            // Left edge of the texts: room for the unread dot or the tick box before them
+            readonly property int textX: FiliTheme.space3 + 26
+            height: 78
             readonly property bool selected: model.id === list.selectedId
             readonly property bool showBox: model.checked || list.checkedCount > 0 || rowHover.hovered
             HoverHandler { id: rowHover }
-            color: model.checked ? FiliTheme.surfaceActive : selected ? FiliTheme.surfaceHover : rowHover.hovered ? FiliTheme.alpha(FiliTheme.surfaceHover, 0.5) : "transparent"
+            color: model.checked ? FiliTheme.selectionPressed : selected ? FiliTheme.selection : rowHover.hovered ? FiliTheme.hoverFill : "transparent"
             Rectangle { // unread dot: the state is also in the bold sender, colour is never the only signal
                 visible: model.unread && !row.showBox
-                x: FiliTheme.space2 + 4; y: 23
-                width: 6; height: 6; radius: 3
+                x: FiliTheme.space3 + 6
+                anchors.verticalCenter: firstLine.verticalCenter
+                width: 8; height: 8; radius: 4
                 color: FiliTheme.accentColor
             }
             Rectangle { // tick box: the state is also the check mark, not only the fill
                 visible: row.showBox
-                x: FiliTheme.space2; y: 19; z: 2
+                x: FiliTheme.space3 + 3; z: 2
+                anchors.verticalCenter: firstLine.verticalCenter
                 width: 14; height: 14; radius: 3
                 color: model.checked ? FiliTheme.accentColor : FiliTheme.surface
                 border.width: FiliTheme.borderWidth
@@ -155,92 +177,108 @@ Rectangle {
                 Text { anchors.centerIn: parent; visible: model.checked; text: "✓"; font.pixelSize: 11; font.bold: true; color: FiliTheme.background }
                 MouseArea { anchors { fill: parent; margins: -4 } onClicked: list.check(index, 0) }
             }
-            Text {
-                id: from
-                x: FiliTheme.space2 + 28; y: 7
-                width: row.width - x - when.width - FiliTheme.space4
-                text: model.from
-                elide: Text.ElideRight
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                font.weight: model.unread ? FiliTheme.weightAccent : Font.Normal
-                color: FiliTheme.text
+            // First line: the sender, then (in the Inbox views) the account and the labels, small, after it
+            Row {
+                id: firstLine
+                x: row.textX; y: 10
+                width: row.width - x - when.width - (model.starred ? 18 : 0) - FiliTheme.space4 - FiliTheme.space3
+                spacing: FiliTheme.space3
+                Text {
+                    id: from
+                    width: Math.min(implicitWidth, firstLine.width - (tags.visible ? Math.min(tags.implicitWidth, firstLine.width * 0.45) + firstLine.spacing : 0))
+                    text: model.from
+                    elide: Text.ElideRight
+                    font.family: FiliTheme.font
+                    font.pixelSize: FiliTheme.size + 1
+                    font.weight: model.unread ? FiliTheme.weightAccent : Font.Normal
+                    color: FiliTheme.text
+                }
+                Row { // account (plain text, not a label), then the labels
+                    id: tags
+                    visible: list.showAccount || row.chips.length > 0
+                    anchors.verticalCenter: from.verticalCenter
+                    width: Math.min(implicitWidth, firstLine.width - from.width - firstLine.spacing)
+                    clip: true
+                    spacing: FiliTheme.space3
+                    Row {
+                        visible: list.showAccount
+                        spacing: FiliTheme.space1
+                        anchors.verticalCenter: parent.verticalCenter
+                        FiliIcon { anchors.verticalCenter: parent.verticalCenter; name: (list.accountInfo[row.acct] || ({ icon: "mail" })).icon; size: 11; color: FiliTheme.muted }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 130)
+                            text: (list.accountInfo[row.acct] || ({ name: row.acct })).name
+                            elide: Text.ElideRight
+                            font.family: FiliTheme.font
+                            font.pixelSize: FiliTheme.sizeSmall
+                            color: FiliTheme.muted
+                        }
+                    }
+                    Repeater {
+                        model: row.chips
+                        Row { // same look as the sidebar: colour dot, then the name
+                            required property var modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: FiliTheme.space1
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: modelData.color }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, 110)
+                                text: modelData.name
+                                elide: Text.ElideRight
+                                font.family: FiliTheme.font
+                                font.pixelSize: FiliTheme.sizeSmall
+                                color: FiliTheme.textSecondary
+                            }
+                        }
+                    }
+                }
             }
             Text {
                 visible: model.starred
-                anchors { right: when.left; rightMargin: FiliTheme.space1 }
-                y: 8
+                anchors { right: when.left; rightMargin: FiliTheme.space1; verticalCenter: when.verticalCenter }
                 text: "★"
                 font.pixelSize: FiliTheme.sizeList
                 color: FiliTheme.warning
             }
             Text {
                 id: when
-                anchors { right: parent.right; rightMargin: FiliTheme.space3 }
-                y: 9
+                anchors { right: parent.right; rightMargin: FiliTheme.space4; verticalCenter: firstLine.verticalCenter }
                 text: model.time
-                font.family: FiliTheme.font
+                font.family: FiliTheme.mono
                 font.pixelSize: FiliTheme.sizeSmall
-                color: FiliTheme.muted
+                color: FiliTheme.textSecondary
             }
             Text {
-                x: from.x; y: 27
-                width: row.width - x - FiliTheme.space3 - (model.attach ? 18 : 0)
+                id: subjectText
+                x: row.textX; y: 33
+                width: row.width - x - FiliTheme.space4 - (model.attach ? 20 : 0)
                 text: model.subject
                 elide: Text.ElideRight
                 font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.sizeList
+                font.pixelSize: FiliTheme.size
                 color: model.unread ? FiliTheme.text : FiliTheme.textSecondary
             }
             FiliIcon { // attachment
                 visible: model.attach === true
-                anchors { right: parent.right; rightMargin: FiliTheme.space3 }
-                y: 28
+                anchors { right: parent.right; rightMargin: FiliTheme.space4; verticalCenter: subjectText.verticalCenter }
                 name: "paperclip"
                 size: 13
                 color: FiliTheme.textSecondary
             }
-            Row { // account (plain text, not a label), then the labels
-                visible: row.thirdLine
-                x: from.x; y: 49
-                width: row.width - x - FiliTheme.space3
-                height: 16
-                spacing: FiliTheme.space3
-                Row {
-                    visible: list.showAccount
-                    spacing: FiliTheme.space1
-                    anchors.verticalCenter: parent.verticalCenter
-                    FiliIcon { anchors.verticalCenter: parent.verticalCenter; name: (list.accountInfo[row.acct] || ({ icon: "mail" })).icon; size: 11; color: FiliTheme.muted }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, 130)
-                        text: (list.accountInfo[row.acct] || ({ name: row.acct })).name
-                        elide: Text.ElideRight
-                        font.family: FiliTheme.font
-                        font.pixelSize: FiliTheme.sizeSmall
-                        color: FiliTheme.muted
-                    }
-                }
-                Repeater {
-                    model: row.chips
-                    Row { // same look as the sidebar: colour dot, then the name
-                        required property var modelData
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: FiliTheme.space1
-                        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: modelData.color }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(implicitWidth, 110)
-                            text: modelData.name
-                            elide: Text.ElideRight
-                            font.family: FiliTheme.font
-                            font.pixelSize: FiliTheme.sizeSmall
-                            color: FiliTheme.textSecondary
-                        }
-                    }
-                }
+            Text { // the start of the text (Gmail gives it; a plain IMAP row may have none and keeps the line empty)
+                x: row.textX; y: 53
+                width: row.width - x - FiliTheme.space4
+                text: model.snippet || ""
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                textFormat: Text.PlainText
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeList
+                color: FiliTheme.muted
             }
-            Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.border; opacity: 0.5 }
+            Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.divider }
             MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: mouse => {
                 if (mouse.button === Qt.RightButton) { const p = row.mapToItem(null, mouse.x, mouse.y); list.contextRequested(index, p.x, p.y); return }
                 if (mouse.modifiers & Qt.ShiftModifier) list.check(index, 1);
@@ -334,12 +372,10 @@ Rectangle {
         z: 40
         anchors { left: parent.left; right: parent.right; top: head.bottom }
     }
-    Text {
-        anchors.centerIn: parent
+    FiliEmptyState {
+        anchors { left: parent.left; right: parent.right; top: head.bottom; bottom: parent.bottom }
         visible: view.count === 0 && list.emptyText !== "" && !list.loading
+        markWidth: 110
         text: list.emptyText
-        font.family: FiliTheme.font
-        font.pixelSize: FiliTheme.size
-        color: FiliTheme.muted
     }
 }

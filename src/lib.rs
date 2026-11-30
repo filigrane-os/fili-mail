@@ -21,6 +21,7 @@ pub mod message;
 pub mod outbox;
 pub mod platform;
 pub mod process;
+pub mod process_name;
 pub mod providers;
 pub mod public_http;
 pub mod sync;

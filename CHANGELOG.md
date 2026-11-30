@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.10.0 (2026-11-30)
+
+The "night ink" look, on the `fili-ui` kit v0.9.0:
+
+- Header: back and forward arrows, a filled Write button, refresh and unread-only, the place and its counts (in the mono
+  font) centred in the header, the kit's search field (a magnifier, no frame until it has the focus). The preview switch
+  shrinks to the current layout with a list of the others when the header is narrow.
+- Sidebar built on the kit: Inbox (All, Unread), one section per account with line icons and mono counts, the labels of the
+  current account, then Add account and the current address. Section titles in small capitals.
+- List rows of three lines: sender (bold when unread, with an unread dot), subject, the start of the text; time in mono.
+  The actions on ticked messages sit in the "n selected" band above the list, on the right.
+- Empty list and reader show the Filigrane mark over what to do.
+- Selection and the current tab in a lighter tone of the theme instead of the accent; full-height tabs; thinner window
+  dividers; no double line under the header when the tabs are off.
+- Icons no longer stay drawn over the list while a message scrolls (they ignored the clip of the view).
+
+## 1.9.1 (2026-11-26)
+
+- The daemon runs as `fili-mail-daemon` and the engine of a window as `fili-mail-backend` in ps, top and pkill (the kernel shows 15 characters: `fili-mail-daemo`, `fili-mail-backe`), so neither is mistaken for the window.
+
 ## 1.9.0 (2026-11-26)
 
 - The Window button of the header is the kit's (`fili-ui` v0.7.1): a click maximizes the column (niri's Mod+F) or gives it back its

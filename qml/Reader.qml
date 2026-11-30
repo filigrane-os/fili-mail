@@ -96,13 +96,10 @@ Rectangle {
         return (list || []).map(a => a.display || a.email).join(", ");
     }
 
-    Text {
-        anchors.centerIn: parent
+    FiliEmptyState {
+        anchors.fill: parent
         visible: reader.summary === null && reader.error === ""
         text: reader.loadingNext ? Facteur.tr("Loading…") : Facteur.tr("Select a message to read it")
-        font.family: FiliTheme.font
-        font.pixelSize: FiliTheme.size
-        color: FiliTheme.muted
     }
     Text {
         anchors { centerIn: parent; margins: FiliTheme.margin }

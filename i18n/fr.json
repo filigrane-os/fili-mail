@@ -323,5 +323,7 @@
  "An event is attached (%1).": "Un événement est joint (%1).",
  "Invitation: %1": "Invitation : %1",
  "Event: %1": "Événement : %1",
- "Agenda (fili-cal) is not installed.": "Agenda (fili-cal) n'est pas installé."
+ "Agenda (fili-cal) is not installed.": "Agenda (fili-cal) n'est pas installé.",
+ "Write": "Écrire",
+ "%1 messages · %2 unread": "%1 messages · %2 non lus"
 }
