@@ -40,7 +40,7 @@ ApplicationWindow {
     readonly property bool footerShown: mainView && (showFooter || notice !== "" || attending)
     function openSearch() {
         searchOpen = true;
-        searchInput.forceActiveFocus();
+        searchInput.focusField();
     }
     Connections {
         target: Facteur
@@ -605,7 +605,7 @@ ApplicationWindow {
             if (messages.get(i).id.startsWith("draft:")) messages.remove(i);
         if (mailbox !== "drafts" || query !== "" || account === "") return;
         const mine = localDrafts().filter(d => d.account === account).sort((a, b) => b.savedAt - a.savedAt);
-        mine.forEach((d, i) => messages.insert(i, { id: "draft:" + d.key, acct: "", date: "", attach: false, labels: "[]", from: Facteur.tr("Draft"), email: "", subject: d.subject || Facteur.tr("(no subject)"), time: d.to || "", unread: false, starred: false, checked: false }));
+        mine.forEach((d, i) => messages.insert(i, { id: "draft:" + d.key, acct: "", date: "", attach: false, labels: "[]", from: Facteur.tr("Draft"), email: "", subject: d.subject || Facteur.tr("(no subject)"), snippet: "", time: d.to || "", unread: false, starred: false, checked: false }));
     }
     function openLocalDraft(id) {
         const key = id.slice(6);
@@ -803,7 +803,7 @@ ApplicationWindow {
     }
     Timer { interval: 60000; running: win.accounts.length > 0; repeat: true; triggeredOnStart: true; onTriggered: win.countUnread() }
     function rowOf2(m, acct) {
-        return { id: acct ? acct + sep + m.id : m.id, acct: acct || "", date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: m.from.display || m.from.email || "", email: m.from.email || "", subject: m.subject, time: m.time, unread: m.unread, starred: m.starred, checked: false };
+        return { id: acct ? acct + sep + m.id : m.id, acct: acct || "", date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: m.from.display || m.from.email || "", email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
     }
     function appendMessages(list, known, acct) {
         for (const m of list) {
@@ -876,7 +876,7 @@ ApplicationWindow {
                 const id = acc + sep + m.id;
                 if ((listBar.unreadOnly || mailbox === "allunread") && !m.unread) continue;
                 if (known.has(id)) { const i = rowOf(id); if (i >= 0) updateRow(i, rowOf2(m, acc)); continue }
-                const row = { id: id, acct: acc, date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: m.from.display || m.from.email || "", email: m.from.email || "", subject: m.subject, time: m.time, unread: m.unread, starred: m.starred, checked: false };
+                const row = { id: id, acct: acc, date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: m.from.display || m.from.email || "", email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
                 const twin = index[unifiedKey(row)];
                 if (twin !== undefined) {
                     const other = messages.get(twin).acct;
@@ -1420,68 +1420,78 @@ ApplicationWindow {
         height: win.headerShown ? FiliTheme.toolbarHeight : 0
         color: win.attending ? FiliTheme.accentColor : FiliTheme.background
         MouseArea { anchors.fill: parent; z: -1; enabled: win.attending; onClicked: win.attentionText = "" }
-        Rectangle {
-            x: FiliTheme.margin
-            anchors.verticalCenter: nav.verticalCenter
-            width: nav.width + 2 * FiliTheme.space1 + 2
-            height: 30
-            radius: 8
-            color: win.attending ? win.tintSurface : FiliTheme.surface
-            border.width: FiliTheme.borderWidth
-            border.color: win.attending ? win.tintBorder : FiliTheme.border
-        }
+        // Previous / next message, then the main action (Write), refresh and the unread-only filter
         Row {
             id: nav
-            x: FiliTheme.margin + FiliTheme.space1 + 1
+            x: FiliTheme.margin - FiliTheme.space1
             anchors.verticalCenter: parent.verticalCenter
-            spacing: FiliTheme.space1
+            spacing: FiliTheme.space3
             readonly property int at: { const n = messages.count + win.listRev; return win.selectedId === "" ? -1 : win.rowOf(win.selectedId); }
-            FiliIconButton { accented: win.attending; ink: win.onAccent; name: "chevron-left"; tip: Facteur.tr("Previous message"); enabledState: parent.at > 0; onClicked: win.step(-1) }
-            FiliIconButton { accented: win.attending; ink: win.onAccent; name: "chevron-right"; tip: Facteur.tr("Next message"); enabledState: parent.at < messages.count - 1 && messages.count > 0; onClicked: win.step(1) }
-            Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter; color: win.attending ? win.tintBorder : FiliTheme.border }
-            FiliIconButton { accented: win.attending; ink: win.onAccent; name: "compose"; tip: Facteur.tr("New message"); onClicked: win.startCompose("new") }
-            FiliIconButton { accented: win.attending; ink: win.onAccent; name: "mail-unread"; toggled: listBar.unreadOnly; tip: Facteur.tr("Unread only"); onClicked: listBar.unreadOnly = !listBar.unreadOnly }
-            FiliIconButton { accented: win.attending; ink: win.onAccent; name: "refresh"; tip: Facteur.tr("Refresh"); onClicked: win.refresh() }
+            FiliNavCapsule {
+                anchors.verticalCenter: parent.verticalCenter
+                accented: win.attending
+                ink: win.onAccent
+                backTip: Facteur.tr("Previous message")
+                forwardTip: Facteur.tr("Next message")
+                canBack: parent.at > 0
+                canForward: parent.at < messages.count - 1 && messages.count > 0
+                onBack: win.step(-1)
+                onForward: win.step(1)
+            }
+            FiliButton {
+                anchors.verticalCenter: parent.verticalCenter
+                filled: true
+                iconName: "pencil"
+                label: Facteur.tr("Write")
+                onClicked: win.startCompose("new")
+            }
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: FiliTheme.space1
+                FiliIconButton { width: 30; height: 30; iconSize: 18; accented: win.attending; ink: win.onAccent; name: "refresh"; tip: Facteur.tr("Refresh"); onClicked: win.refresh() }
+                FiliIconButton { width: 30; height: 30; iconSize: 18; accented: win.attending; ink: win.onAccent; name: "mail-unread"; toggled: listBar.unreadOnly; tip: Facteur.tr("Unread only"); hint: "Ctrl+U"; onClicked: listBar.unreadOnly = !listBar.unreadOnly }
+            }
         }
-        Column {
+        // Title of the place and its counts (the counts in the mono font, as in every fili-* header), set by their baselines
+        // as FiliHeader does: the subtitle's baseline `pitch` under the title's, the pair centred on the cap height
+        Item {
+            id: titleBlock
             anchors { left: nav.right; leftMargin: FiliTheme.space5; right: tools.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+            readonly property int pitch: FiliTheme.sizeList + 3
+            // The glyph box of "Hl", read again when the font arrives (a function call alone binds to nothing). In a running
+            // application it can come back as 1 px (seen in Facteur): then 0.8 of the font size, the measure of Jost
+            readonly property real capHeight: { const t = (titleMetrics.font, Math.ceil(titleMetrics.tightBoundingRect("Hl").height)); return t >= titleText.font.pixelSize * 0.5 ? t : Math.ceil(titleText.font.pixelSize * 0.8); }
+            height: capHeight + pitch
+            FontMetrics { id: titleMetrics; font: titleText.font }
             Text {
+                id: titleText
+                y: Math.ceil(titleBlock.capHeight - baselineOffset)
                 width: parent.width
                 text: win.boxLabel() + (win.query !== "" ? "  ·  " + Facteur.tr("Search: %1").replace("%1", win.query) : "")
                 elide: Text.ElideRight
                 font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                font.weight: FiliTheme.weightAccent
+                font.pixelSize: FiliTheme.size + 1
+                font.weight: Font.Medium
                 color: win.attending ? win.onAccent : FiliTheme.text
             }
             Text {
+                y: titleBlock.height - baselineOffset
                 width: parent.width
-                text: win.checkedCount > 0 ? Facteur.tr("%1 selected").replace("%1", win.checkedCount) : win.busy ? (win.query !== "" ? Facteur.tr("Searching…") : Facteur.tr("Loading…")) : win.listError !== "" ? "" : Facteur.tr("%1 messages, %2 unread").replace("%1", messages.count).replace("%2", win.unreadTotal)
+                text: win.checkedCount > 0 ? Facteur.tr("%1 selected").replace("%1", win.checkedCount) : win.busy ? (win.query !== "" ? Facteur.tr("Searching…") : Facteur.tr("Loading…")) : win.listError !== "" ? "" : Facteur.tr("%1 messages · %2 unread").replace("%1", messages.count).replace("%2", win.unreadTotal)
                 elide: Text.ElideRight
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.sizeList
+                font.family: FiliTheme.mono
+                font.pixelSize: FiliTheme.sizeSmall
                 color: win.attending ? FiliTheme.alpha(win.onAccent, 0.75) : FiliTheme.textSecondary
             }
         }
         Row {
             id: tools
-            anchors { right: search.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+            anchors { right: searchInput.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
             spacing: FiliTheme.space1
-            readonly property bool on: win.selectedId !== "" || win.checkedCount > 0
-            readonly property bool unreadNow: win.checkedCount > 0 ? win.checkedAnyUnread : reader.unread
-            readonly property bool starredNow: win.checkedCount > 0 ? win.checkedAllStarred : reader.starred
-            FiliIconButton { accented: win.attending; ink: win.onAccent; visible: win.checkedCount > 0; name: parent.unreadNow ? "mail-open" : "mail"; tip: parent.unreadNow ? Facteur.tr("Mark as read") : Facteur.tr("Mark as unread"); enabledState: parent.on; onClicked: win.actOnSelection(parent.unreadNow ? "read" : "unread") }
-            FiliIconButton { accented: win.attending; ink: win.onAccent; visible: win.checkedCount > 0; name: "archive"; tip: Facteur.tr("Archive message"); enabledState: parent.on; onClicked: win.actOnSelection("archive") }
-            FiliIconButton { accented: win.attending; ink: win.onAccent; visible: win.checkedCount > 0 && !win.inTrash; name: "trash"; tip: Facteur.tr("Move to trash"); enabledState: parent.on; onClicked: win.actOnSelection("trash") }
-            FiliIconButton { accented: win.attending; ink: win.onAccent; visible: win.checkedCount > 0 && win.canEmptyTrash; name: "trash"; tip: Facteur.tr("Empty Trash"); enabledState: parent.on; onClicked: win.askEmptyTrash(win.account) }
-            FiliIconButton { accented: win.attending; ink: win.onAccent; visible: win.checkedCount > 0; name: "spam"; tip: Facteur.tr("Mark as spam"); enabledState: parent.on; onClicked: win.actOnSelection("spam") }
-            FiliIconButton { accented: win.attending; ink: win.onAccent; visible: win.checkedCount > 0; name: "star"; filled: parent.starredNow; tip: parent.starredNow ? Facteur.tr("Remove star") : Facteur.tr("Star message"); enabledState: parent.on; onClicked: win.actOnSelection(parent.starredNow ? "unstar" : "star") }
-            Rectangle { visible: win.checkedCount > 0; width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter; color: win.attending ? win.tintBorder : FiliTheme.border }
-            FiliIconButton { accented: win.attending; ink: win.onAccent; name: "tabs"; toggled: win.categoryTabs; tip: win.categoryTabs ? Facteur.tr("Hide tabs") : Facteur.tr("Show tabs"); onClicked: win.toggleCategoryTabs() }
             FiliViewSwitch { // where the reader goes: auto, side, bottom
                 anchors.verticalCenter: parent.verticalCenter
-                // As high as the other buttons of this row (24): a taller capsule pushes them to the top of the row
-                height: 24
+                // A narrow header keeps the room for the title: one segment, the other modes in the list it opens
+                compact: searchInput.x - nav.x - nav.width - FiliTheme.space5 - 2 * FiliTheme.space3 < 3 * segmentWidth + 2 * FiliTheme.space1 + 2 + 220
                 accented: win.attending
                 ink: win.onAccent
                 mode: win.previewMode
@@ -1527,61 +1537,21 @@ ApplicationWindow {
             anchors { right: win.windowButtons ? windowButton.left : parent.right; rightMargin: win.windowButtons ? FiliTheme.space1 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
             ink: win.attending ? win.onAccent : FiliTheme.text
         }
-        Rectangle {
-            id: search
+        FiliTextField {
+            id: searchInput
             anchors { right: liaButton.visible ? liaButton.left : win.windowButtons ? windowButton.left : parent.right; rightMargin: liaButton.visible || win.windowButtons ? FiliTheme.space3 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
-            width: 180
-            height: 26
-            radius: FiliTheme.radiusControl
+            width: Math.max(160, Math.min(260, toolbar.width * 0.2))
+            search: true
             // A search filtering the list keeps the field tinted and outlined in the accent, focused or not
-            readonly property bool active: win.query !== ""
-            color: win.attending ? win.tintSurface : active ? FiliTheme.alpha(FiliTheme.accentColor, 0.14) : FiliTheme.surface
-            border.width: FiliTheme.borderWidth
-            border.color: win.attending ? (searchInput.activeFocus ? win.onAccent : win.tintBorder) : searchInput.activeFocus || active ? FiliTheme.accentColor : FiliTheme.border
-            Text {
-                anchors { left: parent.left; leftMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
-                visible: searchInput.text === ""
-                text: Facteur.tr("Search")
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                color: win.attending ? FiliTheme.alpha(win.onAccent, 0.6) : FiliTheme.muted
-            }
-            TextInput {
-                id: searchInput
-                anchors { fill: parent; leftMargin: FiliTheme.space2; rightMargin: FiliTheme.space2 + 22 + (searchInput.text !== "" ? 24 : 0) }
-                verticalAlignment: TextInput.AlignVCenter
-                clip: true
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                color: win.attending ? win.onAccent : FiliTheme.text
-                selectionColor: FiliTheme.surfaceActive
-                selectedTextColor: FiliTheme.text
-                // The search starts on Enter or on the button, not while typing (a search can take long)
-                onTextChanged: if (text.trim() === "" && win.query !== "") win.query = ""
-                onActiveFocusChanged: if (!activeFocus && text === "") win.searchOpen = false
-                Keys.onEscapePressed: { text = ""; win.query = ""; focus = false }
-                Keys.onReturnPressed: { win.query = text.trim(); focus = false }
-                Keys.onEnterPressed: { win.query = text.trim(); focus = false }
-                Keys.onDownPressed: focus = false
-            }
-            // Clears the search in progress (same as Escape in the field)
-            FiliIconButton { accented: win.attending; ink: win.onAccent;
-                visible: searchInput.text !== "" || win.query !== ""
-                name: "x"
-                tip: Facteur.tr("Clear search")
-                anchors { right: parent.right; rightMargin: 25; verticalCenter: parent.verticalCenter }
-                height: parent.height - 2
-                width: 24
-                onClicked: { searchInput.text = ""; win.query = ""; win.searchOpen = false }
-            }
-            FiliIconButton { accented: win.attending; ink: win.onAccent;
-                name: "search"
-                tip: Facteur.tr("Search")
-                anchors { right: parent.right; rightMargin: 1; verticalCenter: parent.verticalCenter }
-                height: parent.height - 2
-                width: 24
-                onClicked: win.query = searchInput.text.trim()
-            }
+            active: win.query !== ""
+            accented: win.attending
+            ink: win.onAccent
+            placeholder: Facteur.tr("Search")
+            // The search starts on Enter, not while typing (a search can take long)
+            onTextChanged: if (text.trim() === "" && win.query !== "") win.query = ""
+            onHasFocusChanged: if (!hasFocus && text === "") win.searchOpen = false
+            onAccepted: { win.query = text.trim(); blurField() }
+            onCleared: { win.query = ""; win.searchOpen = false; blurField() }
         }
     }
     Rectangle {
@@ -1590,7 +1560,7 @@ ApplicationWindow {
         anchors.top: toolbar.bottom
         width: parent.width
         height: FiliTheme.borderWidth
-        color: FiliTheme.border
+        color: FiliTheme.divider
     }
 
     Row {
@@ -1614,11 +1584,10 @@ ApplicationWindow {
             onAddAccount: { win.addError = ""; win.adding = true }
             onContextRequested: (kind, data, x, y) => win.openContext(kind, data, x, y)
         }
-        Rectangle { width: FiliTheme.borderWidth; height: parent.height; color: FiliTheme.border }
         // Bar over the list and the reader, then the two side by side
         Column {
             id: content
-            width: parent.width - FiliTheme.sidebarWidth - FiliTheme.borderWidth
+            width: parent.width - FiliTheme.sidebarWidth
             height: parent.height
             // Tab row over the list and the reader (full width): the Gmail categories and the folders the user pinned ("+")
             Item {
@@ -1644,11 +1613,12 @@ ApplicationWindow {
                     onContextRequested: (index, x, y) => win.openContext("tab", win.tabItems[index].key, x, y)
                 }
             }
-            Rectangle { width: parent.width; height: FiliTheme.borderWidth; color: FiliTheme.border }
+            // Under the tabs only: without them the line of the header is already there
+            Rectangle { visible: win.categoryTabs; width: parent.width; height: visible ? FiliTheme.borderWidth : 0; color: FiliTheme.divider }
             Item {
                 id: panes
                 width: parent.width
-                height: parent.height - listBar.height - FiliTheme.borderWidth
+                height: parent.height - listBar.height - (win.categoryTabs ? FiliTheme.borderWidth : 0)
                 readonly property bool below: win.preview === "below"
                 MessageList {
                     id: messageList
@@ -1669,6 +1639,8 @@ ApplicationWindow {
                     onCheckAll: win.checkAll()
                     onClearChecks: win.clearChecks()
                     checkedCount: win.checkedCount
+                    checkedAnyUnread: win.checkedAnyUnread
+                    checkedAllStarred: win.checkedAllStarred
                     onStep: delta => win.step(delta)
                     loading: win.busy && win.listError === ""
                     emptyText: win.listError !== "" ? win.listError : win.categoriesOn() && win.listSpec(win.account) === null && !win.unified ? Facteur.tr("No folder is linked to this tab. Right-click the account, Edit account, Category tabs.") : Facteur.tr("No message")
@@ -1688,7 +1660,7 @@ ApplicationWindow {
                     y: panes.below ? messageList.height : 0
                     width: panes.below ? panes.width : FiliTheme.borderWidth
                     height: panes.below ? FiliTheme.borderWidth : panes.height
-                    color: FiliTheme.border
+                    color: FiliTheme.divider
                 }
                 Reader {
                     id: reader
@@ -1754,7 +1726,7 @@ ApplicationWindow {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: FiliTheme.statusHeight
         color: win.attending ? FiliTheme.accentColor : FiliTheme.backgroundDeep
-        Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: FiliTheme.borderWidth; color: FiliTheme.border }
+        Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top } height: FiliTheme.borderWidth; color: FiliTheme.divider }
         // What the window waits for, over the usual content
         Rectangle {
             visible: win.attending
