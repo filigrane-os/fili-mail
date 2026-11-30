@@ -1604,7 +1604,7 @@ ApplicationWindow {
                     width: parent.width
                     detachable: false
                     addable: !win.unified
-                    model: win.tabItems.map(t => ({ label: t.label, icon: t.icon, count: win.tabCounts[t.key] ? "" + win.tabCounts[t.key] : "", iconColor: t.key === win.currentTab ? FiliTheme.accentColor : FiliTheme.textSecondary, closable: !t.key.startsWith("cat:") }))
+                    model: win.tabItems.map(t => ({ label: t.label, icon: t.icon, count: win.tabCounts[t.key] ? "" + win.tabCounts[t.key] : "", iconColor: t.key === win.currentTab ? FiliTheme.text : FiliTheme.textSecondary, closable: !t.key.startsWith("cat:") }))
                     currentIndex: win.tabItems.findIndex(t => t.key === win.currentTab)
                     onTabClicked: index => win.chooseTab(win.tabItems[index].key)
                     onReordered: (from, to) => win.reorderTabs(win.tabItems.map(t => t.key), from, to)
