@@ -69,15 +69,18 @@ Rectangle {
     // Right click on the HTML page, at (x, y) in the window: the link and whether a picture is under it
     signal pageMenu(real x, real y, string link, bool image)
     readonly property TextEdit textBody: reader.html !== "" ? null : (reader.rich !== "" ? richText : plainText)
-    readonly property bool hasSelection: reader.html !== "" ? page.hasSelection : (textBody !== null && textBody.selectedText !== "")
+    // Ctrl + drag in a text message: the block of the rectangle (the HTML page has no block selection yet)
+    readonly property FiliBlockSelect textBlock: reader.rich !== "" ? richBlock : plainBlock
+    readonly property bool hasSelection: reader.html !== "" ? page.hasSelection : (textBlock.active || (textBody !== null && textBody.selectedText !== ""))
     // Selection of the HTML page (Edit menu, Ctrl+C, Ctrl+A)
     function copySelection() {
         if (reader.html !== "") return page.copy();
+        if (textBlock.copy()) return true;
         if (textBody === null || textBody.selectedText === "") return false;
         textBody.copy();
         return true;
     }
-    function selectAllText() { if (reader.html !== "") page.selectAll(); else if (textBody !== null) textBody.selectAll(); }
+    function selectAllText() { if (reader.html !== "") page.selectAll(); else if (textBody !== null) { textBlock.clear(); textBody.selectAll(); } }
     function pageAction(id, link) {
         if (id === "open-link") Qt.openUrlExternally(link);
         else if (id === "copy-link") page.copyText(link.startsWith("mailto:") ? decodeURIComponent(link.slice(7).split("?")[0]) : link);
@@ -210,6 +213,7 @@ Rectangle {
             else if (event.matches(StandardKey.Copy)) reader.copySelection();
             else if (event.matches(StandardKey.SelectAll)) reader.selectAllText();
             else if (event.key === Qt.Key_Escape && page.hasSelection) page.clearSelection();
+            else if (event.key === Qt.Key_Escape && reader.textBlock.active) reader.textBlock.clear();
             else if (event.key === Qt.Key_Escape) reader.leave();
             else if (plain && event.key === Qt.Key_R) reader.reply();
             else if (plain && event.key === Qt.Key_A) reader.replyAll();
@@ -547,6 +551,7 @@ Rectangle {
                     font.family: FiliTheme.font
                     font.pixelSize: FiliTheme.size
                     color: "#202124"
+                    FiliBlockSelect { id: richBlock; target: richText; takeFocus: false; color: "#1a56c433" }
                 }
             }
             TextEdit {
@@ -562,6 +567,7 @@ Rectangle {
                 font.family: FiliTheme.font
                 font.pixelSize: FiliTheme.size
                 color: FiliTheme.text
+                FiliBlockSelect { id: plainBlock; target: plainText; takeFocus: false }
             }
         }
     }
