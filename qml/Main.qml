@@ -1228,6 +1228,7 @@ ApplicationWindow {
             else if (name === "load-pictures") { if (reader.remoteImages > 0 && !reader.loadingImages) { reader.loadingImages = true; Facteur.loadImages(win.selectedRef.acct, win.selectedRef.id) } }
             else if (name === "undo-send") win.undoSend();
             else if (name === "send-now") win.sendNow();
+            else if (name === "toggle-text") { if (!win.composing && !win.adding) reader.textMode = !reader.textMode }
             else if (name === "copy") { if (!win.composing && !win.adding) reader.copySelection() }
             else if (name === "select-all") { if (!win.composing && !win.adding) reader.selectAllText() }
             else if (boxes[name]) { win.adding = false; win.mailbox = boxes[name] }
@@ -1467,6 +1468,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+5"]; enabled: win.categoriesOn(); onActivated: win.category = win.categories[4].key }
     Shortcut { sequences: ["Ctrl+U"]; enabled: !win.adding && win.account !== ""; onActivated: listBar.unreadOnly = !listBar.unreadOnly }
     Shortcut { sequences: ["Ctrl+Shift+P"]; enabled: !win.adding; onActivated: win.togglePreview() }
+    Shortcut { sequences: ["Ctrl+Shift+H"]; enabled: !win.composing && !win.adding; onActivated: reader.textMode = !reader.textMode }
     Shortcut { sequences: ["Ctrl+Alt+L"]; onActivated: debug.open = !debug.open }
     Shortcut { sequences: ["Ctrl+Shift+L"]; enabled: !win.adding && win.account !== ""; onActivated: { labelDialog.error = ""; labelDialog.imap = win.isImap(); labelDialog.bridge = win.bridge; labelDialog.open() } }
     Shortcut { sequences: ["F1", "Ctrl+/"]; onActivated: shortcutsCard.show() }
