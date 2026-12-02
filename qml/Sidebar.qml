@@ -184,6 +184,7 @@ FiliSidebar {
             model: side.unifiedBoxes
             delegate: FiliSidebarRow {
                 id: uRow
+                unread: count !== ""
                 required property var modelData
                 label: modelData.label
                 iconName: modelData.icon
@@ -215,6 +216,7 @@ FiliSidebar {
             // Folded to a rail, another account is one row: its service icon and its unread count
             FiliSidebarRow {
                 id: railAccount
+                unread: count !== ""
                 visible: side.folded && !acct.current
                 label: acct.title
                 iconName: side.serviceIcon(acct.info)
@@ -228,6 +230,7 @@ FiliSidebar {
                 model: side.boxes
                 delegate: FiliSidebarRow {
                     id: boxRow
+                    unread: count !== ""
                     visible: !side.folded || acct.current
                     required property var modelData
                     label: modelData.label
@@ -261,6 +264,7 @@ FiliSidebar {
             model: side.labels
             delegate: FiliSidebarRow {
                 id: labelRow
+                unread: count !== ""
                 required property var modelData
                 readonly property string key: modelData.folder ? "folder:" + modelData.id : "label:" + modelData.rawName
                 label: modelData.rawName
