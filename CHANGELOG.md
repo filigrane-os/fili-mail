@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.0
+
+- The "Text" view of a message: a switch "as sent / as text" next to the actions of the message (also Ctrl+Shift+H and
+  Message > Message as Text in the bar). The text of an HTML message selects over any number of paragraphs, and Ctrl + drag
+  takes a block (a column of a table); the mode is kept from one message to the next. A message in plain or rich text also
+  takes a block with Ctrl + drag.
+- fili-ui kit v0.12.0 (night ink look, Share sheet).
+
 ## 1.11.0 (2026-11-30)
 
 - Undo Send: a sent message waits 10 s in the outbox before it leaves. The footer counts down with Undo and Send Now (also
