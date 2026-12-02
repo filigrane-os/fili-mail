@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod favicon;
 mod google;
 
 const MAX_FILE: u64 = 16 * 1024 * 1024;
@@ -266,6 +267,8 @@ pub fn remember(messages: &Value) {
     }
 }
 
+pub use favicon::get as favicon;
+
 pub fn suggest() -> Result<Value, &'static str> {
     let dirs = crate::platform::dirs::AppDirs::discover()?;
     Ok(discover(
@@ -317,8 +320,16 @@ pub fn provider_rows(local: &Value, google: &[(String, Value)]) -> Value {
         if rows.len() >= MAX_CONTACTS {
             return;
         }
-        rows.push(json!({"v":1,"id":id,"name":contact["name"].as_str().unwrap_or(""),
-            "emails":[email],"phones":[],"source":source}));
+        let mut row = json!({"v":1,"id":id,"name":contact["name"].as_str().unwrap_or(""),
+            "emails":[email],"phones":[],"source":source});
+        // The icon of the organization behind the address: the file when kept, else the command that fetches it
+        if let Some(domain) = email.rsplit_once('@').map(|(_, d)| d.to_lowercase()).filter(|d| favicon::valid(d) && !favicon::webmail(d)) {
+            match favicon::cached(&domain) {
+                Some(f) => row["photo"] = json!(f.display().to_string()),
+                None => row["photo_cmd"] = json!(format!("fili-mail favicon {domain}")),
+            }
+        }
+        rows.push(row);
     };
     for contact in local.as_array().into_iter().flatten() {
         let key = contact["email"].as_str().unwrap_or("").to_lowercase();
@@ -406,7 +417,7 @@ mod tests {
     }
     #[test]
     fn provider_rows_follow_the_contacts_contract() {
-        let local = json!([{"name":"Ada","email":"Ada@Example.org"}]);
+        let local = json!([{"name":"Ada","email":"Ada@Gmail.com"}]);
         let google = vec![(
             "me@gmail.com".to_string(),
             json!([
@@ -418,8 +429,11 @@ mod tests {
         let rows = provider_rows(&local, &google);
         assert_eq!(
             rows[0],
-            json!({"v":1,"id":"mail:ada@example.org","name":"Ada","emails":["Ada@Example.org"],"phones":[],"source":"fili-mail"})
+            json!({"v":1,"id":"mail:ada@gmail.com","name":"Ada","emails":["Ada@Gmail.com"],"phones":[],"source":"fili-mail"})
         );
+        // An organization's address gets its icon: the file when kept, else the command that fetches it
+        let org = provider_rows(&json!([{"name":"Shop","email":"hi@shop-zz.example"}]), &[]);
+        assert!(org[0]["photo"].is_string() || org[0]["photo_cmd"] == "fili-mail favicon shop-zz.example");
         assert_eq!(rows[1]["id"], "google:me@gmail.com:people/c1");
         assert_eq!(rows[1]["emails"], json!(["bob@example.org", "bob@work.example"]));
         assert_eq!(rows[1]["phones"], json!(["+33612345678"]));

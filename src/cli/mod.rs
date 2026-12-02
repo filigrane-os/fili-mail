@@ -51,6 +51,8 @@ enum Command {
     Daemon,
     /// Report backend version and implemented methods
     Info,
+    /// The icon of the site behind an address domain (kept in the cache; prints the path of the file)
+    Favicon { domain: String },
     /// The people of the address books, for the address book of Filigrane (one JSON row per address)
     Contacts {
         /// Leave out the Google Contacts of the Gmail accounts (no network)
@@ -204,6 +206,20 @@ pub fn run() {
         }
         return;
     }
+    // `fili-mail favicon DOMAIN`: the path of the file alone on the standard output, for the address book of Filigrane
+    if let Command::Favicon { domain } = &command {
+        let found = crate::backend::runtime()
+            .map_err(|_| "could not start async runtime")
+            .and_then(|rt| rt.block_on(crate::contacts::favicon(domain)));
+        match found {
+            Ok(path) => println!("{}", path.display()),
+            Err(code) => {
+                eprintln!("fili-mail: {code}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let session = crate::backend::Session::default();
     let runtime = crate::backend::runtime().unwrap_or_else(|_| {
         eprintln!("fili-mail: could not start async runtime");
@@ -236,6 +252,7 @@ pub fn run() {
             .params(io::stdin())
             .and_then(|params| runtime.block_on(call::dispatch(&session, "mail.send", &params))),
         Command::Info => runtime.block_on(session.dispatch("system.info", &empty)),
+        Command::Favicon { .. } => unreachable!(),
         Command::Contacts { offline } => runtime.block_on(contacts(&session, offline)),
         Command::Accounts {
             command: AccountsCommand::AddImap(args),
