@@ -11,6 +11,7 @@ use std::{
 
 mod favicon;
 mod google;
+mod rolodex;
 
 const MAX_FILE: u64 = 16 * 1024 * 1024;
 const MAX_CONTACTS: usize = 10000;
@@ -269,7 +270,25 @@ pub fn remember(messages: &Value) {
 
 pub use favicon::{cached as cached_favicon, get as favicon};
 
+/// The recipient suggestions: the book of the machine, and the people of the address book of Filigrane (Rolodex) when it is
+/// installed: the names the user gave them win over the ones inferred from mail.
 pub fn suggest() -> Result<Value, &'static str> {
+    let mut book = Book::new();
+    json_book(&mut book, &suggest_local()?);
+    for (name, email) in rolodex::people() {
+        let key = email.to_lowercase();
+        match book.get_mut(&key) {
+            Some(known) if !name.is_empty() => known["name"] = json!(name),
+            Some(_) => {}
+            None => collect(&mut book, &name, &email),
+        }
+    }
+    Ok(sorted(book))
+}
+
+/// Facteur's own book only, without Rolodex: what it gives Rolodex (`fili-mail contacts`), so that what comes from Rolodex
+/// never goes back to it
+pub fn suggest_local() -> Result<Value, &'static str> {
     let dirs = crate::platform::dirs::AppDirs::discover()?;
     Ok(discover(
         &crate::platform::dirs::AppDirs::home()?,

@@ -111,7 +111,9 @@ async fn contacts(
     offline: bool,
 ) -> Result<serde_json::Value, &'static str> {
     let empty = serde_json::json!({});
-    let local = session.dispatch("contacts.suggest", &empty).await?;
+    let local = tokio::task::spawn_blocking(crate::contacts::suggest_local)
+        .await
+        .map_err(|_| "worker_failed")??;
     let mut google = Vec::new();
     if !offline {
         // The contract gives a provider 10 s: every account shares one budget
