@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 pub struct Message {
     pub id: String,
     pub from: String,
+    /// The address of the sender (the icon of its site goes in the notification)
+    pub address: String,
     pub subject: String,
 }
 
@@ -27,10 +29,15 @@ impl Message {
             .to_owned();
         Some(Self {
             id: id.to_owned(),
+            address: from_address(&summary["from"]),
             from,
             subject: summary["subject"].as_str().unwrap_or("").trim().to_owned(),
         })
     }
+}
+
+fn from_address(from: &Value) -> String {
+    from["email"].as_str().or_else(|| from.as_str()).filter(|a| a.contains('@')).unwrap_or("").trim().to_owned()
 }
 
 #[derive(Default)]
@@ -93,8 +100,17 @@ mod tests {
         Message {
             id: id.into(),
             from: "A".into(),
+            address: "a@example.org".into(),
             subject: "S".into(),
         }
+    }
+
+    #[test]
+    fn the_sender_address_is_kept_for_the_icon() {
+        let m = Message::unread(&json!({"id":"1","unread":true,"from":{"name":"Shop","email":"hi@shop.example"},"subject":"S"})).unwrap();
+        assert_eq!((m.from.as_str(), m.address.as_str()), ("Shop", "hi@shop.example"));
+        let m = Message::unread(&json!({"id":"2","unread":true,"from":{"name":"No address"},"subject":"S"})).unwrap();
+        assert_eq!(m.address, "");
     }
 
     #[test]

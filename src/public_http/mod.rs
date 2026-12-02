@@ -62,8 +62,15 @@ pub fn is_public(ip: IpAddr) -> bool {
         }
         IpAddr::V6(ip) => {
             let s = ip.segments();
+            // NAT64 of the well-known prefix (64:ff9b::/96, what a DNS64 resolver gives for a site without IPv6): the
+            // address stands for the IPv4 in its last 32 bits, which must itself be public. The local-use prefix
+            // (64:ff9b:1::/48) stays refused.
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                let v4 = std::net::Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
+                return is_public(IpAddr::V4(v4));
+            }
             // Only currently allocated global unicast; excludes mapped IPv4,
-            // NAT64, local/multicast and deprecated site-local addresses.
+            // other NAT64, local/multicast and deprecated site-local addresses.
             (s[0] & 0xe000) == 0x2000
                 && !(s[0] == 0x2001 && s[1] < 0x0200)
                 && !(s[0] == 0x2001 && s[1] == 0x0db8)

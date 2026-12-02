@@ -267,7 +267,7 @@ pub fn remember(messages: &Value) {
     }
 }
 
-pub use favicon::get as favicon;
+pub use favicon::{cached as cached_favicon, get as favicon};
 
 pub fn suggest() -> Result<Value, &'static str> {
     let dirs = crate::platform::dirs::AppDirs::discover()?;
