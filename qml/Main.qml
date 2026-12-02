@@ -331,6 +331,28 @@ ApplicationWindow {
     readonly property string actText: pendingActs.trash > 0 ? Facteur.tr("Moving to trash…") : pendingActs.spam > 0 ? Facteur.tr("Marking as spam…") : pendingActs.archive > 0 ? Facteur.tr("Archiving…") : ""
     readonly property var opName: ({ trash: Facteur.tr("to trash"), archive: Facteur.tr("to archive"), spam: Facteur.tr("to spam") })
     // Every message of a sender, whatever the folder (the list only holds the current one, 50 at a time)
+    // The names of the address book (Rolodex when installed, else Facteur's own book), by address: read once, when a sender
+    // without a name of their own first shows
+    property var bookNames: null
+    function bookName(email) {
+        if (!email)
+            return "";
+        if (bookNames === null) {
+            const names = {};
+            try {
+                JSON.parse(Facteur.contacts()).forEach(c => { if (c.name && c.name.indexOf("@") < 0) names[c.email.toLowerCase()] = c.name; });
+            } catch (e) {}
+            bookNames = names;
+        }
+        return bookNames[email.toLowerCase()] || "";
+    }
+    // Who a message is from in the list: the name the message gives, else the one of the address book, else the address
+    function senderOf(m) {
+        const shown = m.from.display || "";
+        if (shown !== "" && shown.indexOf("@") < 0)
+            return shown;
+        return bookName(m.from.email || "") || shown || m.from.email || "";
+    }
     function actSender(operation, acct, email) {
         if (!email || acct === "" || bulkText !== "" || (operation === "trash" && inTrash)) return;
         bulkSender = email;
@@ -875,7 +897,7 @@ ApplicationWindow {
     }
     Timer { interval: 60000; running: win.accounts.length > 0; repeat: true; triggeredOnStart: true; onTriggered: win.countUnread() }
     function rowOf2(m, acct) {
-        return { id: acct ? acct + sep + m.id : m.id, acct: acct || "", date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: m.from.display || m.from.email || "", email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
+        return { id: acct ? acct + sep + m.id : m.id, acct: acct || "", date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: win.senderOf(m), email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
     }
     function appendMessages(list, known, acct) {
         for (const m of list) {
@@ -948,7 +970,7 @@ ApplicationWindow {
                 const id = acc + sep + m.id;
                 if ((listBar.unreadOnly || mailbox === "allunread") && !m.unread) continue;
                 if (known.has(id)) { const i = rowOf(id); if (i >= 0) updateRow(i, rowOf2(m, acc)); continue }
-                const row = { id: id, acct: acc, date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: m.from.display || m.from.email || "", email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
+                const row = { id: id, acct: acc, date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: win.senderOf(m), email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
                 const twin = index[unifiedKey(row)];
                 if (twin !== undefined) {
                     const other = messages.get(twin).acct;
