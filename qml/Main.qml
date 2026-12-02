@@ -70,7 +70,7 @@ ApplicationWindow {
     readonly property bool canEmptyTrash: inTrash && !unified && providerIsImap(account)
     // Where the reader sits: "side" (beside the list), "bottom" (under it) or "auto": beside as soon as the window is wide
     // enough for a message to read well next to the list (list 340 + reader 520, the sidebar included), under it below that.
-    readonly property int sideMinWidth: FiliTheme.sidebarWidth + FiliTheme.borderWidth + 340 + FiliTheme.borderWidth + 520
+    readonly property int sideMinWidth: sidebar.width + FiliTheme.borderWidth + 340 + FiliTheme.borderWidth + 520
     property string previewMode: ["auto", "side", "bottom"].indexOf(Facteur.uiGet("preview_mode")) >= 0 ? Facteur.uiGet("preview_mode") : "auto"
     function setPreviewMode(mode) { previewMode = mode; Facteur.uiSet("preview_mode", mode); }
     function togglePreview() { setPreviewMode(previewMode === "auto" ? "side" : previewMode === "side" ? "bottom" : "auto"); }
@@ -1210,6 +1210,7 @@ ApplicationWindow {
             else if (name === "shortcuts") shortcutsCard.show();
             else if (name === "close") win.quit();
             else if (name === "window-actions") { if (win.mainView) windowPanel.visible ? windowPanel.close() : windowPanel.open() }
+            else if (name === "toggle-sidebar") sideState.toggle();
             else if (name === "toggle-header") win.showHeader = !win.showHeader;
             else if (name === "toggle-footer") win.showFooter = !win.showFooter;
             else if (name === "debug") debug.open = !debug.open;
@@ -1452,6 +1453,9 @@ ApplicationWindow {
     onCategoryChanged: { if (categoriesOn()) { messages.clear(); selectedId = ""; reader.summary = null; refresh() } }
     onQueryChanged: { messages.clear(); selectedId = ""; reader.summary = null; visit(); refresh() }
 
+    // Folds the sidebar to icons; not while a message is being written (Ctrl+B is Bold there)
+    FiliSidebarState { id: sideState; windowWidth: win.width }
+    Shortcut { sequence: "Ctrl+B"; enabled: !win.composing && !win.adding; onActivated: sideState.toggle() }
     Shortcut { sequences: ["Ctrl+Q", "Ctrl+W"]; onActivated: win.quit() }
     // Take back the message just sent (a text field being edited keeps Ctrl+Z for itself)
     Shortcut { sequence: "Ctrl+Z"; enabled: win.lastPending !== null && win.lastPending.sendId !== ""; onActivated: win.undoSend() }
@@ -1521,6 +1525,12 @@ ApplicationWindow {
             anchors.verticalCenter: parent.verticalCenter
             spacing: FiliTheme.space3
             readonly property int at: { const n = messages.count + win.listRev; return win.selectedId === "" ? -1 : win.rowOf(win.selectedId); }
+            FiliSidebarToggle {
+                anchors.verticalCenter: parent.verticalCenter
+                side: sideState
+                accented: win.attending
+                ink: win.onAccent
+            }
             FiliNavCapsule {
                 anchors.verticalCenter: parent.verticalCenter
                 accented: win.attending
@@ -1662,7 +1672,7 @@ ApplicationWindow {
         visible: !win.adding && win.accounts.length > 0
         Sidebar {
             id: sidebar
-            width: FiliTheme.sidebarWidth
+            folded: sideState.folded
             height: parent.height
             accounts: win.accounts
             unreadCounts: win.unreadCounts
@@ -1681,7 +1691,7 @@ ApplicationWindow {
         // Bar over the list and the reader, then the two side by side
         Column {
             id: content
-            width: parent.width - FiliTheme.sidebarWidth
+            width: parent.width - sidebar.width
             height: parent.height
             // Tab row over the list and the reader (full width): the Gmail categories and the folders the user pinned ("+")
             Item {

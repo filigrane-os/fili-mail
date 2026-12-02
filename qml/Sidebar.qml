@@ -50,15 +50,16 @@ FiliSidebar {
 
     // Sections folded by the user: "account:<id>" (one account) and "labels" (the Labels / Folders heading, the same for
     // every account so it stays as left when the account changes). Kept between runs.
-    property var folded: {
+    // (`folded`, the sidebar itself folded to a rail of icons, is the kit's)
+    property var foldedSections: {
         try { return JSON.parse(Facteur.uiGet("folded") || "{}") } catch (e) { return ({}) }
     }
     function foldKey(key) { return key.startsWith("labels:") ? "labels" : key === "u:inbox" ? "inbox" : key; }
-    function isFolded(key) { return folded[foldKey(key)] === true; }
+    function isFolded(key) { return foldedSections[foldKey(key)] === true; }
     function toggle(key) {
-        const next = Object.assign({}, folded);
+        const next = Object.assign({}, foldedSections);
         next[foldKey(key)] = !isFolded(key);
-        folded = next;
+        foldedSections = next;
         Facteur.uiSet("folded", JSON.stringify(next));
     }
     signal addLabelRequested()
@@ -76,17 +77,20 @@ FiliSidebar {
     property point cursorPos: Qt.point(60, 60)
     activeFocusOnTab: true
     readonly property var rows: {
-        const out = [{ key: "u:inbox", kind: "group" }];
-        if (!isFolded("u:inbox")) for (const u of unifiedBoxes) out.push({ key: "u:" + u.key, kind: "unified", box: u.key });
+        // Folded to a rail: no headings, the boxes of the current account only (another account is one row that switches to it)
+        const rail = folded;
+        const out = rail ? [] : [{ key: "u:inbox", kind: "group" }];
+        if (rail || !isFolded("u:inbox")) for (const u of unifiedBoxes) out.push({ key: "u:" + u.key, kind: "unified", box: u.key });
         for (const a of accounts) {
-            out.push({ key: "a:" + a.id, kind: "account", account: a });
-            if (isFolded("account:" + a.id)) continue;
+            if (rail && a.id !== account) { out.push({ key: "a:" + a.id, kind: "account", account: a }); continue; }
+            if (!rail) out.push({ key: "a:" + a.id, kind: "account", account: a });
+            if (!rail && isFolded("account:" + a.id)) continue;
             for (const b of boxes) out.push({ key: "b:" + a.id + ":" + b.key, kind: "box", account: a, box: b.key });
         }
         const a = currentAccount;
         if (a) {
-            out.push({ key: "s:" + a.id, kind: "section", account: a });
-            if (!isFolded("labels:" + a.id))
+            if (!rail) out.push({ key: "s:" + a.id, kind: "section", account: a });
+            if (rail || !isFolded("labels:" + a.id))
                 for (const l of labels) {
                     const k = l.folder ? "folder:" + l.id : "label:" + l.rawName;
                     out.push({ key: "l:" + a.id + ":" + k, kind: "label", account: a, label: l, box: k });
@@ -208,10 +212,23 @@ FiliSidebar {
             onCursorChanged: if (cursor) side.reveal(header)
             onToggled: side.toggle("account:" + modelData.id)
             onContextRequested: (x, y) => side.contextRequested("account", modelData, x, y)
+            // Folded to a rail, another account is one row: its service icon and its unread count
+            FiliSidebarRow {
+                id: railAccount
+                visible: side.folded && !acct.current
+                label: acct.title
+                iconName: side.serviceIcon(acct.info)
+                count: acct.count
+                cursor: side.atCursor("a:" + acct.info.id)
+                onCursorChanged: if (cursor) side.reveal(railAccount)
+                onClicked: side.accountChosen(acct.info.id)
+                onContextRequested: (x, y) => side.contextRequested("account", acct.info, x, y)
+            }
             Repeater {
                 model: side.boxes
                 delegate: FiliSidebarRow {
                     id: boxRow
+                    visible: !side.folded || acct.current
                     required property var modelData
                     label: modelData.label
                     iconName: modelData.icon
@@ -261,12 +278,27 @@ FiliSidebar {
 
     actions: [
         FiliButton {
+            visible: !side.folded
             iconName: "plus"
             label: Facteur.tr("Add account")
             onClicked: side.addAccount()
         },
+        // Folded: the plus alone, as wide as the rail
+        Item {
+            visible: side.folded
+            width: 1
+            height: side.folded ? addRow.height : 0
+            FiliSidebarRow {
+                id: addRow
+                x: -(FiliTheme.space2 + 2)
+                width: side.width - FiliTheme.borderWidth
+                iconName: "plus"
+                label: Facteur.tr("Add account")
+                onClicked: side.addAccount()
+            }
+        },
         Text {
-            visible: side.currentAccount !== null
+            visible: !side.folded && side.currentAccount !== null
             width: side.width - 2 * (FiliTheme.space2 + 2) - FiliTheme.space2
             leftPadding: FiliTheme.space2
             topPadding: FiliTheme.space2

@@ -343,5 +343,8 @@
  "New Message to %1": "Nouveau message à %1",
  "Show all messages from this address": "Afficher tous les messages de cette adresse",
  "Copied: %1": "Copié : %1",
- "+%1 more": "+%1 de plus"
+ "+%1 more": "+%1 de plus",
+ "Fold the sidebar to icons": "Réduire la barre latérale en icônes",
+ "Show the sidebar": "Afficher la barre latérale",
+ "Fold Sidebar to Icons": "Réduire la barre latérale en icônes"
 }

@@ -157,6 +157,11 @@
       "label": "Show Header"
     },
     {
+      "name": "toggle-sidebar",
+      "label": "Fold Sidebar to Icons",
+      "keys": "Ctrl+B"
+    },
+    {
       "name": "toggle-footer",
       "label": "Show Status Bar"
     },
