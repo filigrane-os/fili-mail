@@ -50,7 +50,9 @@
         { "label": "Star", "keys": "S", "exec": "fili-mail ctl --pid %pid action star" },
         { "label": "Remove Star", "exec": "fili-mail ctl --pid %pid action unstar" },
         { "label": "Mark as Read", "exec": "fili-mail ctl --pid %pid action read" },
-        { "label": "Mark as Unread", "keys": "U", "exec": "fili-mail ctl --pid %pid action unread" }
+        { "label": "Mark as Unread", "keys": "U", "exec": "fili-mail ctl --pid %pid action unread" },
+        { "sep": true },
+        { "label": "Message as Text", "keys": "Ctrl+Shift+H", "exec": "fili-mail ctl --pid %pid action toggle-text" }
       ]
     },
     {

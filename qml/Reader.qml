@@ -14,6 +14,10 @@ Rectangle {
     property string rich: ""
     // Sanitized HTML of the message, laid out by HtmlView (litehtml); `rich` is the fallback
     property string html: ""
+    // The "Text" view of an HTML message: its text (`body`) in a text that selects over anything, with Ctrl + drag for a block
+    property bool textMode: false
+    readonly property bool htmlShown: !textMode && html !== ""
+    readonly property bool richShown: !textMode && html === "" && rich !== ""
     property string error: ""
     property bool starred: false
     property bool unread: false
@@ -68,16 +72,19 @@ Rectangle {
     signal saveAllAttachments()
     // Right click on the HTML page, at (x, y) in the window: the link and whether a picture is under it
     signal pageMenu(real x, real y, string link, bool image)
-    readonly property TextEdit textBody: reader.html !== "" ? null : (reader.rich !== "" ? richText : plainText)
-    readonly property bool hasSelection: reader.html !== "" ? page.hasSelection : (textBody !== null && textBody.selectedText !== "")
+    readonly property TextEdit textBody: reader.htmlShown ? null : (reader.richShown ? richText : plainText)
+    // Ctrl + drag in a text message: the block of the rectangle (the HTML page has no block selection yet)
+    readonly property FiliBlockSelect textBlock: reader.richShown ? richBlock : plainBlock
+    readonly property bool hasSelection: reader.htmlShown ? page.hasSelection : (textBlock.active || (textBody !== null && textBody.selectedText !== ""))
     // Selection of the HTML page (Edit menu, Ctrl+C, Ctrl+A)
     function copySelection() {
-        if (reader.html !== "") return page.copy();
+        if (reader.htmlShown) return page.copy();
+        if (textBlock.copy()) return true;
         if (textBody === null || textBody.selectedText === "") return false;
         textBody.copy();
         return true;
     }
-    function selectAllText() { if (reader.html !== "") page.selectAll(); else if (textBody !== null) textBody.selectAll(); }
+    function selectAllText() { if (reader.htmlShown) page.selectAll(); else if (textBody !== null) { textBlock.clear(); textBody.selectAll(); } }
     function pageAction(id, link) {
         if (id === "open-link") Qt.openUrlExternally(link);
         else if (id === "copy-link") page.copyText(link.startsWith("mailto:") ? decodeURIComponent(link.slice(7).split("?")[0]) : link);
@@ -209,7 +216,8 @@ Rectangle {
             else if (event.key === Qt.Key_End) go(max);
             else if (event.matches(StandardKey.Copy)) reader.copySelection();
             else if (event.matches(StandardKey.SelectAll)) reader.selectAllText();
-            else if (event.key === Qt.Key_Escape && page.hasSelection) page.clearSelection();
+            else if (event.key === Qt.Key_Escape && reader.htmlShown && page.hasSelection) page.clearSelection();
+            else if (event.key === Qt.Key_Escape && reader.textBlock.active) reader.textBlock.clear();
             else if (event.key === Qt.Key_Escape) reader.leave();
             else if (plain && event.key === Qt.Key_R) reader.reply();
             else if (plain && event.key === Qt.Key_A) reader.replyAll();
@@ -450,7 +458,15 @@ Rectangle {
                             }
                         }
                         // Pushes the reply group to the right when both fit on one line
-                        Item { width: Math.max(0, actions.width - leftCap.width - rightCap.width - 2 * actions.spacing); height: 1 }
+                        Item { width: Math.max(0, actions.width - leftCap.width - rightCap.width - (viewSwitch.visible ? viewSwitch.width + actions.spacing : 0) - 2 * actions.spacing); height: 1 }
+                        // The message as it was sent, or as its text (what the HTML view cannot do: select over anything, take a block)
+                        FiliViewSwitch {
+                            id: viewSwitch
+                            visible: reader.html !== "" || reader.rich !== ""
+                            mode: reader.textMode ? "text" : "html"
+                            modes: [{ key: "html", icon: "image", tip: Facteur.tr("As Sent") }, { key: "text", icon: "file-text", tip: Facteur.tr("As Text") }]
+                            onChose: key => reader.textMode = key === "text"
+                        }
                         Rectangle {
                             id: rightCap
                             width: rightActions.width + 2 * FiliTheme.space1
@@ -498,7 +514,7 @@ Rectangle {
             // HTML mail is drawn on paper: senders choose their colors for a white page
             Rectangle {
                 id: paper
-                visible: reader.html !== ""
+                visible: reader.htmlShown
                 width: parent.width
                 height: page.contentHeight + 2 * FiliTheme.space3
                 radius: FiliTheme.radiusControl
@@ -525,7 +541,7 @@ Rectangle {
                 }
             }
             Rectangle {
-                visible: reader.html === "" && reader.rich !== ""
+                visible: reader.richShown
                 width: parent.width
                 height: richText.implicitHeight + 2 * FiliTheme.space3
                 radius: FiliTheme.radiusControl
@@ -547,11 +563,12 @@ Rectangle {
                     font.family: FiliTheme.font
                     font.pixelSize: FiliTheme.size
                     color: "#202124"
+                    FiliBlockSelect { id: richBlock; target: richText; takeFocus: false; color: "#1a56c433" }
                 }
             }
             TextEdit {
                 id: plainText
-                visible: reader.rich === "" && reader.html === ""
+                visible: reader.textMode || (reader.rich === "" && reader.html === "")
                 width: parent.width
                 readOnly: true
                 selectByMouse: true
@@ -562,6 +579,7 @@ Rectangle {
                 font.family: FiliTheme.font
                 font.pixelSize: FiliTheme.size
                 color: FiliTheme.text
+                FiliBlockSelect { id: plainBlock; target: plainText; takeFocus: false }
             }
         }
     }
