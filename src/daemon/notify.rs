@@ -9,7 +9,7 @@ pub async fn announce(account: &str, fresh: &[Message]) {
         return;
     }
     if fresh.len() > INDIVIDUAL {
-        send(&format!("{} new messages", fresh.len()), account).await;
+        send(&format!("{} new messages", fresh.len()), account, "fili-mail").await;
         return;
     }
     for message in fresh {
@@ -23,15 +23,30 @@ pub async fn announce(account: &str, fresh: &[Message]) {
         } else {
             &message.subject
         };
-        send(title, subject).await;
+        send(title, subject, &icon_of(&message.address).await).await;
     }
 }
 
-async fn send(title: &str, body: &str) {
+/// The icon of the sender's site (kept, or fetched for at most 2.5 s), else Facteur's own
+async fn icon_of(address: &str) -> String {
+    const OWN: &str = "fili-mail";
+    let Some(domain) = address.rsplit_once('@').map(|(_, d)| d.to_lowercase()) else { return OWN.into() };
+    if let Some(file) = crate::contacts::cached_favicon(&domain) {
+        return file.display().to_string();
+    }
+    // The fetch goes on after the notification when the site is slow: the next mail from it has its icon
+    let fetch = tokio::spawn(async move { crate::contacts::favicon(&domain).await });
+    match tokio::time::timeout(std::time::Duration::from_millis(2500), fetch).await {
+        Ok(Ok(Ok(file))) => file.display().to_string(),
+        _ => OWN.into(),
+    }
+}
+
+async fn send(title: &str, body: &str, icon: &str) {
     let _ = Command::new("notify-send")
         .args([
             "--app-name=Facteur",
-            "--icon=fili-mail",
+            &format!("--icon={icon}"),
             "--category=email.arrived",
             "--expire-time=8000",
             "--",

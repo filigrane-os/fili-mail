@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod favicon;
 mod google;
 
 const MAX_FILE: u64 = 16 * 1024 * 1024;
@@ -266,6 +267,8 @@ pub fn remember(messages: &Value) {
     }
 }
 
+pub use favicon::{cached as cached_favicon, get as favicon};
+
 pub fn suggest() -> Result<Value, &'static str> {
     let dirs = crate::platform::dirs::AppDirs::discover()?;
     Ok(discover(
@@ -301,7 +304,77 @@ pub async fn suggest_google(token: &str) -> Result<Value, &'static str> {
     let fetched = google::fetch(token).await?;
     let mut book = Book::new();
     json_book(&mut book, &fetched["contacts"]);
-    Ok(json!({"granted":fetched["granted"],"contacts":sorted(book)}))
+    // `people`: the rows as Google gave them, with the numbers (the address book of Filigrane)
+    Ok(json!({"granted":fetched["granted"],"contacts":sorted(book),"people":fetched["contacts"]}))
+}
+
+/// The rows of the contacts provider contract of Filigrane (docs/api.md of the distribution, "Contacts"):
+/// `fili-mail contacts --json`. `local` is the answer of `suggest` (one row per address), `google` the `people` of each
+/// Gmail account (`(account, people)`: one row per Google person, its addresses and numbers); at most `MAX_CONTACTS` in all.
+pub fn provider_rows(local: &Value, google: &[(String, Value)]) -> Value {
+    let mut rows = Vec::new();
+    let mut push = |id: String, contact: &Value, source: &str| {
+        let Some(email) = contact["email"].as_str() else {
+            return;
+        };
+        if rows.len() >= MAX_CONTACTS {
+            return;
+        }
+        let mut row = json!({"v":1,"id":id,"name":contact["name"].as_str().unwrap_or(""),
+            "emails":[email],"phones":[],"source":source});
+        // The icon of the organization behind the address: the file when kept, else the command that fetches it
+        if let Some(domain) = email.rsplit_once('@').map(|(_, d)| d.to_lowercase()).filter(|d| favicon::valid(d) && !favicon::webmail(d)) {
+            match favicon::cached(&domain) {
+                Some(f) => row["photo"] = json!(f.display().to_string()),
+                None => row["photo_cmd"] = json!(format!("fili-mail favicon {domain}")),
+            }
+        }
+        rows.push(row);
+    };
+    for contact in local.as_array().into_iter().flatten() {
+        let key = contact["email"].as_str().unwrap_or("").to_lowercase();
+        push(format!("mail:{key}"), contact, "fili-mail");
+    }
+    // Google: one row per person (its addresses and its numbers together), by its Google id
+    for (account, people) in google {
+        let mut by_person: BTreeMap<String, Value> = BTreeMap::new();
+        for p in people.as_array().into_iter().flatten() {
+            let email = p["email"].as_str().filter(|e| address(e));
+            let key = p["person"]
+                .as_str()
+                .filter(|k| !k.is_empty())
+                .map(str::to_string)
+                .or_else(|| email.map(str::to_lowercase));
+            let Some(key) = key else { continue };
+            let entry = by_person.entry(key.clone()).or_insert_with(|| {
+                json!({"v":1,"id":format!("google:{account}:{key}"),"name":p["name"].as_str().unwrap_or(""),
+                    "emails":[],"phones":[],"source":"google","account":account})
+            });
+            if let Some(email) = email
+                && let Some(list) = entry["emails"].as_array_mut()
+                && !list.iter().any(|e| e.as_str().is_some_and(|x| x.eq_ignore_ascii_case(email)))
+            {
+                list.push(json!(email));
+            }
+            for phone in p["phones"].as_array().into_iter().flatten() {
+                if let Some(list) = entry["phones"].as_array_mut()
+                    && !list.contains(phone)
+                {
+                    list.push(phone.clone());
+                }
+            }
+        }
+        for row in by_person.into_values() {
+            if rows.len() >= MAX_CONTACTS {
+                break;
+            }
+            let empty = row["name"] == "" && row["emails"] == json!([]) && row["phones"] == json!([]);
+            if !empty {
+                rows.push(row);
+            }
+        }
+    }
+    json!(rows)
 }
 
 fn sorted(book: Book) -> Value {
@@ -342,6 +415,33 @@ mod tests {
         assert_eq!(before, fs::read(&database).unwrap());
         fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn provider_rows_follow_the_contacts_contract() {
+        let local = json!([{"name":"Ada","email":"Ada@Gmail.com"}]);
+        let google = vec![(
+            "me@gmail.com".to_string(),
+            json!([
+                {"name":"Bob","email":"bob@example.org","phones":["+33612345678"],"person":"people/c1"},
+                {"name":"Bob","email":"bob@work.example","phones":["+33612345678"],"person":"people/c1"},
+                {"name":"Cy","email":"","phones":["+4930123456"],"person":"people/c2"}
+            ]),
+        )];
+        let rows = provider_rows(&local, &google);
+        assert_eq!(
+            rows[0],
+            json!({"v":1,"id":"mail:ada@gmail.com","name":"Ada","emails":["Ada@Gmail.com"],"phones":[],"source":"fili-mail"})
+        );
+        // An organization's address gets its icon: the file when kept, else the command that fetches it
+        let org = provider_rows(&json!([{"name":"Shop","email":"hi@shop-zz.example"}]), &[]);
+        assert!(org[0]["photo"].is_string() || org[0]["photo_cmd"] == "fili-mail favicon shop-zz.example");
+        assert_eq!(rows[1]["id"], "google:me@gmail.com:people/c1");
+        assert_eq!(rows[1]["emails"], json!(["bob@example.org", "bob@work.example"]));
+        assert_eq!(rows[1]["phones"], json!(["+33612345678"]));
+        assert_eq!(rows[1]["account"], "me@gmail.com");
+        assert_eq!(rows[1]["source"], "google");
+        assert_eq!(rows[2]["emails"], json!([]), "a person with a number only");
+    }
+
     #[test]
     fn validates_addresses_without_coercing_objects() {
         let mut b = Book::new();
