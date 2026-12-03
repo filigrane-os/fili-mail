@@ -1,5 +1,13 @@
 name: CI
 
+# Every push to main (and every pull request) builds and tests in a Void container, the distribution Facteur is developed
+# on: `build` compiles the window with the fast profile (no link-time optimisation), `test` runs beside it; the release
+# profile is only built on main. The CI is the gate before a release; a build to try live is made on the machine (make dev).
+# On main, when that passes and the version of Cargo.toml has no release yet, the release job publishes it: the tag
+# v<version> (like every Filigrane application; up to 1.8.0 it was facteur-v<version>) and a GitHub release with the
+# matching CHANGELOG.md section as notes. So a new version is a commit that raises `version` in Cargo.toml and adds its
+# CHANGELOG.md section: merging it to main is what tags it (test it live first). The Filigrane xbps repository pins a tag
+# (apps/fili-mail/upstream in filigrane-os/filigrane).
 on:
   push:
     branches: [main]
@@ -60,12 +68,6 @@ jobs:
       - run: echo "${{ github.token }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Build (fast profile)
         run: .github/builder/run.sh "${{ needs.image.outputs.ref }}" dev
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fili-mail-fast
-          path: .cache/target/fast/fili-mail
-          retention-days: 7
-          if-no-files-found: error
 
   test:
     needs: image

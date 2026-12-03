@@ -21,7 +21,7 @@ TARGET_DIR ?= $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)
 QMAKE ?= $(firstword $(wildcard /usr/lib/qt6/bin/qmake6 /usr/lib64/qt6/bin/qmake6 /usr/lib/qt6/bin/qmake /usr/lib64/qt6/bin/qmake) $(shell command -v qmake6 qmake-qt6 2>/dev/null))
 export QMAKE
 
-.PHONY: all build dev fetch run test install install-data uninstall
+.PHONY: all build dev run test install install-data uninstall
 
 all: build
 
@@ -64,14 +64,6 @@ uninstall:
 
 dev:
 	$(CARGO) build --profile fast
-
-# The build of the CI for the current branch, instead of `make dev`: `make fetch run` compiles nothing here (needs gh)
-fetch:
-	mkdir -p $(TARGET_DIR)/fast
-	rm -f $(TARGET_DIR)/fast/fili-mail
-	id=$$(gh run list -w CI -b "$$(git branch --show-current)" -L 1 --json databaseId -q '.[0].databaseId') && \
-		gh run download "$$id" -n fili-mail-fast -D $(TARGET_DIR)/fast
-	chmod +x $(TARGET_DIR)/fast/fili-mail
 
 run:
 	@test -x $(TARGET_DIR)/fast/fili-mail || { echo "build first (make dev)" >&2; exit 1; }
