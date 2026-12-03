@@ -390,6 +390,7 @@ ApplicationWindow {
         popup.openAt(x, y, entries);
     }
     function runContext(id) {
+        if (contextKind === "rail-more") { win.mailbox = id; return; }
         if (contextKind === "message") {
             if (id === "empty-trash") askEmptyTrash(contextData.acct);
             else if (id === "filter-sender") filterSender(contextData.email);
@@ -1687,6 +1688,7 @@ ApplicationWindow {
             sectionTitle: win.isImap() && !win.bridge ? Facteur.tr("Folders") : Facteur.tr("Labels")
             onAddAccount: { win.addError = ""; win.adding = true }
             onContextRequested: (kind, data, x, y) => win.openContext(kind, data, x, y)
+            onMoreRequested: (entries, x, y) => { win.contextKind = "rail-more"; popup.openAt(x, y, entries) }
         }
         // Bar over the list and the reader, then the two side by side
         Column {
