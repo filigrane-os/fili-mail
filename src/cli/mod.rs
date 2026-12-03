@@ -51,6 +51,14 @@ enum Command {
     Daemon,
     /// Report backend version and implemented methods
     Info,
+    /// The icon of the site behind an address domain (kept in the cache; prints the path of the file)
+    Favicon { domain: String },
+    /// The people of the address books, for the address book of Filigrane (one JSON row per address)
+    Contacts {
+        /// Leave out the Google Contacts of the Gmail accounts (no network)
+        #[arg(long)]
+        offline: bool,
+    },
     /// Print the executable version
     Version,
     /// Inspect desktop accounts without exposing credentials
@@ -94,6 +102,45 @@ enum ListCommand {
 enum MessageCommand {
     /// Read RFC 822 bytes from stdin (maximum 16 MiB) and print the MIME payload
     Parse,
+}
+
+/// `fili-mail contacts`: the local book and, unless offline, the Google Contacts of each Gmail account whose grant
+/// already has the scope (an account without it, or that fails, is left out: the local book is still printed).
+async fn contacts(
+    session: &crate::backend::Session,
+    offline: bool,
+) -> Result<serde_json::Value, &'static str> {
+    let empty = serde_json::json!({});
+    let local = tokio::task::spawn_blocking(crate::contacts::suggest_local)
+        .await
+        .map_err(|_| "worker_failed")??;
+    let mut google = Vec::new();
+    if !offline {
+        // The contract gives a provider 10 s: every account shares one budget
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(8);
+        let accounts = session
+            .dispatch("accounts.list", &empty)
+            .await
+            .unwrap_or_default();
+        for account in accounts["accounts"].as_array().into_iter().flatten() {
+            let Some(id) = account["id"]
+                .as_str()
+                .filter(|_| account["provider"] == "gmail")
+            else {
+                continue;
+            };
+            let params = serde_json::json!({"accountId": id});
+            let answer =
+                tokio::time::timeout_at(deadline, session.dispatch("contacts.google", &params))
+                    .await;
+            if let Ok(Ok(found)) = answer
+                && found["granted"] == true
+            {
+                google.push((id.to_string(), found["people"].clone()));
+            }
+        }
+    }
+    Ok(crate::contacts::provider_rows(&local, &google))
 }
 
 fn parse_message() -> Result<serde_json::Value, &'static str> {
@@ -161,6 +208,20 @@ pub fn run() {
         }
         return;
     }
+    // `fili-mail favicon DOMAIN`: the path of the file alone on the standard output, for the address book of Filigrane
+    if let Command::Favicon { domain } = &command {
+        let found = crate::backend::runtime()
+            .map_err(|_| "could not start async runtime")
+            .and_then(|rt| rt.block_on(crate::contacts::favicon(domain)));
+        match found {
+            Ok(path) => println!("{}", path.display()),
+            Err(code) => {
+                eprintln!("fili-mail: {code}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let session = crate::backend::Session::default();
     let runtime = crate::backend::runtime().unwrap_or_else(|_| {
         eprintln!("fili-mail: could not start async runtime");
@@ -193,6 +254,8 @@ pub fn run() {
             .params(io::stdin())
             .and_then(|params| runtime.block_on(call::dispatch(&session, "mail.send", &params))),
         Command::Info => runtime.block_on(session.dispatch("system.info", &empty)),
+        Command::Favicon { .. } => unreachable!(),
+        Command::Contacts { offline } => runtime.block_on(contacts(&session, offline)),
         Command::Accounts {
             command: AccountsCommand::AddImap(args),
         } => args.run(&session, &runtime),

@@ -1,0 +1,4 @@
+# The people Facteur knows, for the address book of Filigrane (docs/api.md of the distribution, "Contacts").
+name = "Facteur"
+command = "fili-mail contacts --json"
+icon = "mail"

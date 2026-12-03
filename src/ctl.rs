@@ -29,6 +29,9 @@ fn answer(request: &str) -> (String, Option<String>) {
     if verb == "mailto" && fili_mail::window_parts::is_mailto(name) {
         // The interface parses the link and opens a new message with it
         ("{\"ok\":true}".into(), Some(name.to_owned()))
+    } else if verb == "compose" && compose_ok(name) {
+        // A new message with files attached (fili-mail --attach): the interface opens it
+        ("{\"ok\":true}".into(), Some(name.to_owned()))
     } else if verb == "action" && ACTIONS.contains(&name) {
         ("{\"ok\":true}".into(), Some(name.to_owned()))
     } else if verb == "action" {
@@ -36,6 +39,15 @@ fn answer(request: &str) -> (String, Option<String>) {
     } else {
         ("{\"ok\":false,\"error\":\"unknown command\"}".into(), None)
     }
+}
+
+/// `compose:{"mailto": "...", "files": [...]}` with only existing regular files
+fn compose_ok(command: &str) -> bool {
+    let Some(v) = command.strip_prefix("compose:").and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok()) else { return false };
+    let mailto = v["mailto"].as_str().unwrap_or("");
+    let files = v["files"].as_array();
+    (mailto.is_empty() || fili_mail::window_parts::is_mailto(mailto))
+        && files.is_some_and(|f| f.iter().all(|p| p.as_str().is_some_and(|p| fili_mail::window_parts::attachable(Path::new(p)))))
 }
 
 /// Listen for commands in a thread (asleep on accept); `on_action` gets each valid action name.
@@ -56,7 +68,7 @@ pub fn serve(on_action: impl Fn(String) + Send + 'static) {
         for mut c in listener.incoming().flatten() {
             let _ = c.set_read_timeout(Some(Duration::from_secs(2)));
             let mut text = String::new();
-            let _ = (&mut c).take(4096).read_to_string(&mut text);
+            let _ = (&mut c).take(65536).read_to_string(&mut text);
             let (reply, action) = answer(&text);
             if let Some(name) = action {
                 on_action(name);
@@ -103,12 +115,14 @@ pub fn focus_existing() -> bool {
     true
 }
 
-/// Hands a `mailto:` link to the open window (a new message there); false when no window is open.
-pub fn send_mailto(url: &str) -> bool {
+/// Hands a `mailto:` link or a `compose:` command (files to attach) to the open window (a new message there); false when
+/// no window is open.
+pub fn send_compose(command: &str) -> bool {
     let Some(sock) = target(None) else { return false };
     let Ok(mut c) = UnixStream::connect(sock) else { return false };
     c.set_read_timeout(Some(Duration::from_secs(5))).ok();
-    if c.write_all(format!("mailto\t{url}\n").as_bytes()).is_err() {
+    let verb = if command.starts_with("compose:") { "compose" } else { "mailto" };
+    if c.write_all(format!("{verb}\t{command}\n").as_bytes()).is_err() {
         return false;
     }
     c.shutdown(std::net::Shutdown::Write).ok();
@@ -152,6 +166,22 @@ mod tests {
         assert_eq!(reply, "{\"ok\":true}");
         assert_eq!(action.as_deref(), Some("mailto:a@example.org?subject=Hi"));
         assert!(answer("mailto\thttps://example.org\n").1.is_none());
+    }
+
+    #[test]
+    fn compose_needs_existing_files() {
+        let dir = std::env::temp_dir().join(format!("fili-mail-ctl-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.pdf");
+        fs::write(&f, b"%PDF").unwrap();
+        let good = format!("compose:{}", serde_json::json!({"mailto": "", "files": [f]}));
+        assert_eq!(answer(&format!("compose\t{good}\n")).1.as_deref(), Some(good.as_str()));
+        let missing = format!("compose:{}", serde_json::json!({"mailto": "", "files": [dir.join("b.pdf")]}));
+        assert!(answer(&format!("compose\t{missing}\n")).1.is_none());
+        let folder = format!("compose:{}", serde_json::json!({"mailto": "", "files": [dir]}));
+        assert!(answer(&format!("compose\t{folder}\n")).1.is_none());
+        assert!(answer("compose\tcompose:{\"mailto\":\"https://x\",\"files\":[]}\n").1.is_none());
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

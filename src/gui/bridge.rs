@@ -329,7 +329,7 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "aboutLogo"]
         fn about_logo(self: &Facteur) -> QString;
-        // The mailto: link the window was started with (once; empty: none)
+        // The mailto: link or compose: command (files to attach) the window was started with (once; empty: none)
         #[qinvokable]
         #[cxx_name = "takeMailto"]
         fn take_mailto(self: &Facteur) -> QString;

@@ -331,6 +331,28 @@ ApplicationWindow {
     readonly property string actText: pendingActs.trash > 0 ? Facteur.tr("Moving to trash…") : pendingActs.spam > 0 ? Facteur.tr("Marking as spam…") : pendingActs.archive > 0 ? Facteur.tr("Archiving…") : ""
     readonly property var opName: ({ trash: Facteur.tr("to trash"), archive: Facteur.tr("to archive"), spam: Facteur.tr("to spam") })
     // Every message of a sender, whatever the folder (the list only holds the current one, 50 at a time)
+    // The names of the address book (Rolodex when installed, else Facteur's own book), by address: read once, when a sender
+    // without a name of their own first shows
+    property var bookNames: null
+    function bookName(email) {
+        if (!email)
+            return "";
+        if (bookNames === null) {
+            const names = {};
+            try {
+                JSON.parse(Facteur.contacts()).forEach(c => { if (c.name && c.name.indexOf("@") < 0) names[c.email.toLowerCase()] = c.name; });
+            } catch (e) {}
+            bookNames = names;
+        }
+        return bookNames[email.toLowerCase()] || "";
+    }
+    // Who a message is from in the list: the name the message gives, else the one of the address book, else the address
+    function senderOf(m) {
+        const shown = m.from.display || "";
+        if (shown !== "" && shown.indexOf("@") < 0)
+            return shown;
+        return bookName(m.from.email || "") || shown || m.from.email || "";
+    }
     function actSender(operation, acct, email) {
         if (!email || acct === "" || bulkText !== "" || (operation === "trash" && inTrash)) return;
         bulkSender = email;
@@ -613,8 +635,15 @@ ApplicationWindow {
         openDraft(kind === "new" ? account : selectedRef.acct, draft, "");
     }
 
-    // A mailto: link (the desktop's mail handler): a new message with its recipients, subject and text
-    function openMailto(url) {
+    // A mailto: link or a compose: command (fili-mail --attach FILE, the Share sheet of the other applications)
+    function openLink(link) {
+        if (!link.startsWith("compose:")) { openMailto(link, []); return }
+        let c = {};
+        try { c = JSON.parse(link.slice(8)) } catch (e) { return }
+        openMailto(c.mailto || "mailto:", c.files || []);
+    }
+    // A mailto: link (the desktop's mail handler): a new message with its recipients, subject and text, and `files` attached
+    function openMailto(url, files) {
         const acc = account !== "" ? account : (accounts.length > 0 ? accounts[0].id : "");
         if (acc === "") return;
         const dec = t => { try { return decodeURIComponent(t) } catch (e) { return t } };
@@ -628,6 +657,7 @@ ApplicationWindow {
             if (key === "to") draft.to = draft.to ? draft.to + ", " + value : value;
             else if (key === "cc" || key === "bcc" || key === "subject" || key === "body") draft[key] = value;
         }
+        draft.files = (files || []).map(p => ({ path: p, name: p.split("/").pop() }));
         openDraft(acc, draft, "");
     }
 
@@ -868,7 +898,7 @@ ApplicationWindow {
     }
     Timer { interval: 60000; running: win.accounts.length > 0; repeat: true; triggeredOnStart: true; onTriggered: win.countUnread() }
     function rowOf2(m, acct) {
-        return { id: acct ? acct + sep + m.id : m.id, acct: acct || "", date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: m.from.display || m.from.email || "", email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
+        return { id: acct ? acct + sep + m.id : m.id, acct: acct || "", date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: win.senderOf(m), email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
     }
     function appendMessages(list, known, acct) {
         for (const m of list) {
@@ -941,7 +971,7 @@ ApplicationWindow {
                 const id = acc + sep + m.id;
                 if ((listBar.unreadOnly || mailbox === "allunread") && !m.unread) continue;
                 if (known.has(id)) { const i = rowOf(id); if (i >= 0) updateRow(i, rowOf2(m, acc)); continue }
-                const row = { id: id, acct: acc, date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: m.from.display || m.from.email || "", email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
+                const row = { id: id, acct: acc, date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: win.senderOf(m), email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
                 const twin = index[unifiedKey(row)];
                 if (twin !== undefined) {
                     const other = messages.get(twin).acct;
@@ -1203,7 +1233,7 @@ ApplicationWindow {
         }
         // Menu of the fili-bar (fili-mail ctl action NAME)
         function onCommand(name) {
-            if (name.startsWith("mailto:")) { win.openMailto(name); return }
+            if (name.startsWith("mailto:") || name.startsWith("compose:")) { win.openLink(name); return }
             const boxes = { "inbox": "inbox", "all-inboxes": "all", "all-unread": "allunread", "unread-box": "unread", "starred": "starred", "sent": "sent", "drafts": "drafts", "archive-box": "archive", "spam-box": "spam", "trash-box": "trash" };
             const onMessage = !win.adding && !win.composing && win.selectedId !== "";
             if (name === "about") aboutCard.show();
@@ -1443,7 +1473,7 @@ ApplicationWindow {
         // The window opens on Inbox > All: the inboxes of every account together
         if (accounts.length > 0) mailbox = "all";
         const link = Facteur.takeMailto();
-        if (link !== "") openMailto(link);
+        if (link !== "") openLink(link);
         visit();
         refresh();
     }
