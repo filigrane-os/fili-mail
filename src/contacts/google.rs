@@ -52,18 +52,33 @@ async fn body(mut response: reqwest::Response) -> Result<String, &'static str> {
 }
 
 /// Name and addresses of one People API person, as `{name, email}` rows.
+/// One row per address of a person, each with the person's numbers and its Google id (`person`), so that the address book of
+/// Filigrane can join the address to the numbers; a person with numbers but no address is one row with an empty `email`.
 fn rows(person: &Value, out: &mut Vec<Value>) {
     let name = person["names"]
         .as_array()
         .and_then(|names| names.first())
         .and_then(|name| name["displayName"].as_str())
         .unwrap_or("");
+    let id = person["resourceName"].as_str().unwrap_or("");
+    let phones: Vec<&str> = person["phoneNumbers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["canonicalForm"].as_str().or(p["value"].as_str()))
+        .take(20)
+        .collect();
+    let mut any = false;
     for address in person["emailAddresses"].as_array().into_iter().flatten() {
         if let Some(email) = address["value"].as_str()
             && out.len() < MAX_CONTACTS
         {
-            out.push(json!({"name":name,"email":email}));
+            out.push(json!({"name":name,"email":email,"phones":phones,"person":id}));
+            any = true;
         }
+    }
+    if !any && !phones.is_empty() && out.len() < MAX_CONTACTS {
+        out.push(json!({"name":name,"email":"","phones":phones,"person":id}));
     }
 }
 
@@ -159,7 +174,7 @@ async fn fetch_all(token: &str) -> Result<Value, &'static str> {
         token,
         "https://people.googleapis.com/v1/people/me/connections",
         &[
-            ("personFields", "names,emailAddresses"),
+            ("personFields", "names,emailAddresses,phoneNumbers"),
             ("pageSize", "1000"),
         ],
         "connections",
@@ -170,7 +185,10 @@ async fn fetch_all(token: &str) -> Result<Value, &'static str> {
     let other = listing(
         token,
         "https://people.googleapis.com/v1/otherContacts",
-        &[("readMask", "names,emailAddresses"), ("pageSize", "1000")],
+        &[
+            ("readMask", "names,emailAddresses,phoneNumbers"),
+            ("pageSize", "1000"),
+        ],
         "otherContacts",
         &mut out,
         &mut bytes,
@@ -196,12 +214,18 @@ mod tests {
             &mut out,
         );
         rows(&json!({"names":[{"displayName":"No Mail"}]}), &mut out);
+        rows(
+            &json!({"resourceName":"people/c9","names":[{"displayName":"Phone Only"}],
+                    "phoneNumbers":[{"value":"06 12 34 56 78","canonicalForm":"+33612345678"}]}),
+            &mut out,
+        );
         assert_eq!(
             out,
             vec![
-                json!({"name":"Ada Lovelace","email":"ada@example.com"}),
-                json!({"name":"Ada Lovelace","email":"ada@work.example"}),
-                json!({"name":"","email":"nameless@example.com"}),
+                json!({"name":"Ada Lovelace","email":"ada@example.com","phones":[],"person":""}),
+                json!({"name":"Ada Lovelace","email":"ada@work.example","phones":[],"person":""}),
+                json!({"name":"","email":"nameless@example.com","phones":[],"person":""}),
+                json!({"name":"Phone Only","email":"","phones":["+33612345678"],"person":"people/c9"}),
             ]
         );
     }

@@ -25,7 +25,12 @@ fn refuses_nonpublic_and_transition_addresses() {
         "::",
         "::1",
         "::ffff:8.8.8.8",
-        "64:ff9b::808:808",
+        "64:ff9b::7f00:1",
+        "64:ff9b::a01:203",
+        "64:ff9b::c0a8:101",
+        "64:ff9b::a9fe:a9fe",
+        "64:ff9b::",
+        "64:ff9b:1::808:808",
         "2001::1",
         "2001:db8::1",
         "2002:808:808::1",
@@ -42,6 +47,9 @@ fn refuses_nonpublic_and_transition_addresses() {
         "1.1.1.1",
         "2606:4700:4700::1111",
         "2001:4860:4860::8888",
+        // NAT64 standing for a public IPv4
+        "64:ff9b::808:808",
+        "64:ff9b::8c52:7904",
     ] {
         assert!(is_public(ip.parse().unwrap()), "{ip}");
     }
