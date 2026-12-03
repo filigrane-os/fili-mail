@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.13.0
+
+- The sidebar folds to a rail: Inbox, Unread, Drafts, Sent, a More menu for the other boxes and the labels, then the
+  accounts. Button at the start of the header, Ctrl+B (not while writing, where it is Bold), and by itself below 900 px.
+- `--attach FILE` opens a new message with files attached (used by the Share sheet of the other applications).
+- The names of the address book (Rolodex) in the recipient suggestions and for senders without a name; Facteur also
+  provides its contacts to it (`fili-mail contacts --json`), with the favicon of the sender's site as a picture.
+- New-mail notifications carry the icon of the sender's site; public fetches accept NAT64 addresses of public IPv4s.
+- fili-ui kit v0.18.0.
+
 ## 1.12.0
 
 - The "Text" view of a message: a switch "as sent / as text" next to the actions of the message (also Ctrl+Shift+H and
