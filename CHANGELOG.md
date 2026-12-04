@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.1
+
+- The window follows the theme in use, named themes included (Luxe...): the theme is read by the kit.
+
 ## 1.13.0
 
 - The sidebar folds to a rail: Inbox, Unread, Drafts, Sent, a More menu for the other boxes and the labels, then the
