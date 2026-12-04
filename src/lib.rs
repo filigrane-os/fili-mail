@@ -18,6 +18,7 @@ pub mod folder_unread;
 pub mod logs;
 pub mod mail;
 pub mod message;
+pub mod message_link;
 pub mod outbox;
 pub mod platform;
 pub mod process;

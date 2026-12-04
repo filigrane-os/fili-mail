@@ -452,6 +452,15 @@ impl Session {
         .await;
     }
 
+    /// The id of the message holding this Message-ID, looked for in the whole account (a `message:` link)
+    pub async fn find_message(&self, account: &str, message_id: &str) -> Result<Option<String>, &'static str> {
+        let request = ListRequest::try_from(&json!({"account":account,"mailbox":"inbox","query":""}))?;
+        let query = crate::message_link::provider_query(request.account.provider.id(), message_id)
+            .ok_or("message_link_unavailable")?;
+        let page = self.provider_list(&request, query).await?;
+        Ok(page["messages"][0]["id"].as_str().map(str::to_owned))
+    }
+
     async fn provider_list(
         &self,
         request: &ListRequest,

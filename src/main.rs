@@ -8,6 +8,26 @@ fn main() {
     {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let cwd = std::env::current_dir().unwrap_or_default();
+        // A message: link (in a note, in any application): that message, in the open window when there is one
+        let others: Vec<&String> = args.iter().filter(|a| !fili_mail::window_parts::is_flag(a)).collect();
+        if let [link] = others[..]
+            && fili_mail::message_link::is_link(link)
+        {
+            if fili_mail::message_link::parse(link).is_none() {
+                eprintln!("fili-mail: not a message link");
+                std::process::exit(1);
+            }
+            if ctl::send_compose(link) {
+                ctl::focus_existing();
+                return;
+            }
+            // SAFETY: nothing else runs yet (single thread, before Qt starts); the window reads it once at start
+            unsafe { std::env::set_var("FILI_MAILTO", link) };
+            if ctl::focus_existing() {
+                return;
+            }
+            std::process::exit(gui::run());
+        }
         if let Some(mut compose) = fili_mail::window_parts::window_args(&args, &cwd) {
             // A mailto: link (the desktop's mail handler) or files to attach (--attach): a new message, in the open window
             // when there is one

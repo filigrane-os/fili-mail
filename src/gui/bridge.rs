@@ -109,6 +109,20 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "copyText"]
         fn copy_text(self: &Facteur, text: &QString);
+        // The Markdown link of a message ("" without a usable Message-ID), and a line for Carnet: "" or an error code
+        #[qinvokable]
+        #[cxx_name = "messageLink"]
+        fn message_link(self: &Facteur, subject: &QString, message_id: &QString) -> QString;
+        #[qinvokable]
+        #[cxx_name = "addToNote"]
+        fn add_to_note(self: &Facteur, text: &QString) -> QString;
+        // The message of a `message:` link, the account shown first; answered by `messageFound` ({account, id} or {error})
+        #[qinvokable]
+        #[cxx_name = "findMessage"]
+        fn find_message(self: Pin<&mut Facteur>, link: &QString, current: &QString);
+        #[qsignal]
+        #[cxx_name = "messageFound"]
+        fn message_found(self: Pin<&mut Facteur>, result: &QString);
         #[qinvokable]
         #[cxx_name = "reportProblem"]
         fn report_problem(self: &Facteur, text: &QString) -> QString;
@@ -788,6 +802,39 @@ impl qobject::Facteur {
         if let Ok(mut child) = child {
             std::thread::spawn(move || child.wait());
         }
+    }
+
+    pub fn message_link(&self, subject: &QString, message_id: &QString) -> QString {
+        let link = fili_mail::message_link::markdown(&subject.to_string(), &message_id.to_string());
+        QString::from(&link.unwrap_or_default())
+    }
+
+    pub fn add_to_note(&self, text: &QString) -> QString {
+        // Carnet writes the line itself and returns at once
+        let done = std::process::Command::new("fili-notes")
+            .args(["capture", &text.to_string()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        QString::from(match done {
+            Ok(s) if s.success() => "",
+            Ok(_) => "note_failed",
+            Err(_) => "notes_missing",
+        })
+    }
+
+    pub fn find_message(self: Pin<&mut Self>, link: &QString, current: &QString) {
+        let (link, current) = (link.to_string(), current.to_string());
+        let qt = self.qt_thread();
+        let (runtime, session) = engine();
+        runtime.spawn(async move {
+            let out = match locate(session, &link, &current).await {
+                Ok(v) => v.to_string(),
+                Err(e) => error_json(e),
+            };
+            let _ = qt.queue(move |f| f.message_found(&QString::from(&out)));
+        });
     }
 
     pub fn report_problem(&self, text: &QString) -> QString {
@@ -1717,6 +1764,24 @@ fn layout_html(node: &Value) -> String {
 
 /// One message for the window: the engine's read, its HTML as rich text (pictures stored in the cache) and, when
 /// the sender's remote pictures were held back, how many there are. `load`: fetch them and read again with them.
+/// The account and id of the message of a `message:` link: the account shown first, then the others. An account that
+/// cannot answer does not hide the message of another one.
+async fn locate(session: &Session, link: &str, current: &str) -> Result<Value, &'static str> {
+    let message = fili_mail::message_link::parse(link).ok_or("message_link_invalid")?;
+    let listed = session.dispatch("accounts.list", &json!({})).await?;
+    let mut accounts: Vec<&str> = listed["accounts"].as_array().into_iter().flatten().filter_map(|a| a["id"].as_str()).collect();
+    accounts.sort_by_key(|id| *id != current);
+    let mut failed = None;
+    for account in accounts {
+        match session.find_message(account, &message).await {
+            Ok(Some(id)) => return Ok(json!({"account": account, "id": id})),
+            Ok(None) => {}
+            Err(e) => failed = Some(e),
+        }
+    }
+    Err(failed.unwrap_or("message_not_found"))
+}
+
 async fn read_message(session: &Session, account: &str, id: &str, load: bool) -> Result<Value, &'static str> {
     // Layout mode: the sanitized HTML stays whole (tables, style sheets) for HtmlView (litehtml)
     let mut params = json!({"account": account, "id": id, "layout": true});

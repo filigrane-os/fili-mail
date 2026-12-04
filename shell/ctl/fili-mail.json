@@ -195,6 +195,14 @@
       "label": "Add to Agenda"
     },
     {
+      "name": "copy-message-link",
+      "label": "Copy Message Link"
+    },
+    {
+      "name": "add-to-note",
+      "label": "Add to Note"
+    },
+    {
       "name": "debug",
       "label": "Debug Logs",
       "keys": "Ctrl+Alt+L"

@@ -12,4 +12,4 @@ Keywords[fr]=courrier;courriel;mail;messagerie;boîte;
 Categories=Network;Email;
 StartupWMClass=fili-mail
 Terminal=false
-MimeType=x-scheme-handler/mailto;
+MimeType=x-scheme-handler/mailto;x-scheme-handler/message;

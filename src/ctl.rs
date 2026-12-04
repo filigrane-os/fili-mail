@@ -15,7 +15,7 @@ pub const ACTIONS: &[&str] = &[
     "new-message", "next-message", "previous-message", "reply", "reply-all", "forward", "refresh", "archive", "trash", "spam", "star", "unstar",
     "read", "unread", "add-account", "about", "close", "inbox", "all-inboxes", "all-unread", "unread-box", "starred", "sent",
     "drafts", "archive-box", "spam-box", "trash-box", "empty-trash", "window-actions", "toggle-window-buttons", "toggle-category-tabs", "toggle-header", "toggle-sidebar", "toggle-footer", "shortcuts",
-    "copy", "select-all", "undo-send", "send-now", "load-pictures", "add-to-agenda", "debug", "attention", "attention-clear",
+    "copy", "select-all", "undo-send", "send-now", "load-pictures", "add-to-agenda", "copy-message-link", "add-to-note", "debug", "attention", "attention-clear",
 ];
 
 fn dir() -> Option<PathBuf> {
@@ -31,6 +31,8 @@ fn answer(request: &str) -> (String, Option<String>) {
         ("{\"ok\":true}".into(), Some(name.to_owned()))
     } else if verb == "compose" && compose_ok(name) {
         // A new message with files attached (fili-mail --attach): the interface opens it
+        ("{\"ok\":true}".into(), Some(name.to_owned()))
+    } else if verb == "open" && fili_mail::message_link::parse(name).is_some() {
         ("{\"ok\":true}".into(), Some(name.to_owned()))
     } else if verb == "action" && ACTIONS.contains(&name) {
         ("{\"ok\":true}".into(), Some(name.to_owned()))
@@ -115,13 +117,19 @@ pub fn focus_existing() -> bool {
     true
 }
 
-/// Hands a `mailto:` link or a `compose:` command (files to attach) to the open window (a new message there); false when
-/// no window is open.
+/// Hands a `mailto:` link, a `compose:` command (files to attach) or a `message:` link to the open window; false when no
+/// window is open.
 pub fn send_compose(command: &str) -> bool {
     let Some(sock) = target(None) else { return false };
     let Ok(mut c) = UnixStream::connect(sock) else { return false };
     c.set_read_timeout(Some(Duration::from_secs(5))).ok();
-    let verb = if command.starts_with("compose:") { "compose" } else { "mailto" };
+    let verb = if command.starts_with("compose:") {
+        "compose"
+    } else if fili_mail::message_link::is_link(command) {
+        "open"
+    } else {
+        "mailto"
+    };
     if c.write_all(format!("{verb}\t{command}\n").as_bytes()).is_err() {
         return false;
     }
@@ -166,6 +174,14 @@ mod tests {
         assert_eq!(reply, "{\"ok\":true}");
         assert_eq!(action.as_deref(), Some("mailto:a@example.org?subject=Hi"));
         assert!(answer("mailto\thttps://example.org\n").1.is_none());
+    }
+
+    #[test]
+    fn message_links_are_opened() {
+        let (reply, action) = answer("open\tmessage://%3Ca@x%3E\n");
+        assert_eq!(reply, "{\"ok\":true}");
+        assert_eq!(action.as_deref(), Some("message://%3Ca@x%3E"));
+        assert!(answer("open\thttps://example.org\n").1.is_none());
     }
 
     #[test]

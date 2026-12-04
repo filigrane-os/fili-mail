@@ -396,6 +396,8 @@ ApplicationWindow {
             entries.push({ id: "reply", label: Facteur.tr("Reply") });
             entries.push({ id: "replyall", label: Facteur.tr("Reply all") });
             entries.push({ id: "forward", label: Facteur.tr("Forward") });
+            entries.push({ id: "copy-message-link", label: Facteur.tr("Copy Message Link") });
+            entries.push({ id: "add-to-note", label: Facteur.tr("Add to Note") });
         }
         if (!multi && row.email !== "") {
             entries.push({ id: "filter-sender", label: Facteur.tr("Show all messages from this sender") });
@@ -417,9 +419,12 @@ ApplicationWindow {
             if (id === "empty-trash") askEmptyTrash(contextData.acct);
             else if (id === "filter-sender") filterSender(contextData.email);
             else if (id.endsWith("-sender")) actSender(id.slice(0, -7), contextData.acct, contextData.email);
-            else if (id === "reply" || id === "replyall" || id === "forward") {
-                // Writing needs the message open: open it first, the answer starts the draft (onOpened)
-                if (selectedId === contextData.id && reader.summary !== null) startCompose(id);
+            else if (id === "reply" || id === "replyall" || id === "forward" || id === "copy-message-link" || id === "add-to-note") {
+                // These need the message open: open it first, the answer does the rest (onOpened)
+                if (selectedId === contextData.id && reader.summary !== null) {
+                    if (id === "copy-message-link" || id === "add-to-note") useMessageLink(id);
+                    else startCompose(id);
+                }
                 else { pendingCompose = id; choose(contextData.id); }
             } else doActMany(id, contextData.ids);
         } else if (contextKind === "box") {
@@ -635,8 +640,37 @@ ApplicationWindow {
         openDraft(kind === "new" ? account : selectedRef.acct, draft, "");
     }
 
+    // A message: link: looked for in the accounts, then shown in the reader, whatever folder it is in now
+    function openMessageLink(link) {
+        flashClear.stop();
+        flashText = Facteur.tr("Looking for the message…");
+        Facteur.findMessage(link, account);
+    }
+    function showFound(acc, id) {
+        adding = false;
+        if (account !== acc) account = acc;
+        if (unified || mailbox.startsWith("label:") || mailbox.startsWith("folder:")) mailbox = "inbox";
+        choose(id);
+    }
+    // The link of the open message: copied, or kept in the note of the day (Carnet)
+    function useMessageLink(kind) {
+        const s = reader.summary;
+        const link = s ? Facteur.messageLink(s.subject || "", s.messageId || "") : "";
+        let said = Facteur.tr("This message has no identifier to link to.");
+        if (link !== "" && kind === "copy-message-link") {
+            Facteur.copyText(link);
+            said = Facteur.tr("Link to the message copied");
+        } else if (link !== "") {
+            const from = senderOf(s).replace(/[\[\]<>`\\\r\n]/g, "");
+            const error = Facteur.addToNote(from === "" ? link : link + " · " + from);
+            said = error === "" ? Facteur.tr("Added to the note of the day") : errorText(error);
+        }
+        flashText = said;
+        flashClear.restart();
+    }
     // A mailto: link or a compose: command (fili-mail --attach FILE, the Share sheet of the other applications)
     function openLink(link) {
+        if (/^message:/i.test(link)) { openMessageLink(link); return }
         if (!link.startsWith("compose:")) { openMailto(link, []); return }
         let c = {};
         try { c = JSON.parse(link.slice(8)) } catch (e) { return }
@@ -715,6 +749,11 @@ ApplicationWindow {
     }
     function errorText(code) {
         const known = {
+            "message_not_found": Facteur.tr("This message was not found in any account."),
+            "message_link_invalid": Facteur.tr("This link does not name a message."),
+            "message_link_unavailable": Facteur.tr("This kind of account cannot be searched for a link."),
+            "notes_missing": Facteur.tr("Carnet is not installed."),
+            "note_failed": Facteur.tr("Carnet could not write the note."),
             "credential_missing": Facteur.tr("The password is not in the keyring."),
             "credential_store_unavailable": Facteur.tr("The keyring is not available."),
             "invalid_params": Facteur.tr("Check the address and the password."),
@@ -1233,7 +1272,7 @@ ApplicationWindow {
         }
         // Menu of the fili-bar (fili-mail ctl action NAME)
         function onCommand(name) {
-            if (name.startsWith("mailto:") || name.startsWith("compose:")) { win.openLink(name); return }
+            if (/^(mailto|compose|message):/i.test(name)) { win.openLink(name); return }
             const boxes = { "inbox": "inbox", "all-inboxes": "all", "all-unread": "allunread", "unread-box": "unread", "starred": "starred", "sent": "sent", "drafts": "drafts", "archive-box": "archive", "spam-box": "spam", "trash-box": "trash" };
             const onMessage = !win.adding && !win.composing && win.selectedId !== "";
             if (name === "about") aboutCard.show();
@@ -1257,6 +1296,7 @@ ApplicationWindow {
             }
             else if (name === "refresh") win.refresh();
             else if (name === "add-to-agenda") { if (onMessage) win.addToAgenda() }
+            else if (name === "copy-message-link" || name === "add-to-note") { if (onMessage) win.useMessageLink(name) }
             else if (name === "load-pictures") { if (reader.remoteImages > 0 && !reader.loadingImages) { reader.loadingImages = true; Facteur.loadImages(win.selectedRef.acct, win.selectedRef.id) } }
             else if (name === "undo-send") win.undoSend();
             else if (name === "send-now") win.sendNow();
@@ -1316,7 +1356,11 @@ ApplicationWindow {
             }
             reader.summary = r.message.summary;
             reader.body = r.message.nativeContent.body.text;
-            if (win.pendingCompose !== "") { const kind = win.pendingCompose; win.pendingCompose = ""; Qt.callLater(() => win.startCompose(kind)); }
+            if (win.pendingCompose !== "") {
+                const kind = win.pendingCompose;
+                win.pendingCompose = "";
+                Qt.callLater(() => kind === "copy-message-link" || kind === "add-to-note" ? win.useMessageLink(kind) : win.startCompose(kind));
+            }
             reader.rich = r.message.rich || "";
             reader.html = r.message.html || "";
             reader.remoteImages = r.message.remoteImages || 0;
@@ -1324,6 +1368,12 @@ ApplicationWindow {
             reader.attachments = r.message.nativeContent.attachments || [];
             reader.meeting = r.message.event || null;
             reader.loadingImages = false;
+        }
+        function onMessageFound(json) {
+            const r = JSON.parse(json);
+            win.flashText = r.error ? win.errorText(r.error) : "";
+            if (r.error) flashClear.restart();
+            else win.showFound(r.account, r.id);
         }
         function onAgendaOpened(json) {
             const r = JSON.parse(json);
