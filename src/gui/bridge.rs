@@ -810,9 +810,9 @@ impl qobject::Facteur {
     }
 
     pub fn add_to_note(&self, text: &QString) -> QString {
-        // Carnet writes the line itself and returns at once
+        // Carnet writes the line, shows it with the focus, and returns at once
         let done = std::process::Command::new("fili-notes")
-            .args(["capture", &text.to_string()])
+            .args(["capture", "--open", &text.to_string()])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
