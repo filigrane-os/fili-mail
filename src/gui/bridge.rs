@@ -23,7 +23,7 @@ pub mod qobject {
         #[cxx_name = "themeChanged"]
         fn theme_changed(self: Pin<&mut Facteur>);
 
-        // Merged theme (defaults of theme.toml + ~/.config/filigrane/fili-mail.toml), as JSON
+        // Merged theme (kit reader: theme in use + theme.toml + ~/.config/filigrane/fili-mail.toml), as JSON
         #[qinvokable]
         #[cxx_name = "themeJson"]
         fn theme_json(self: &Facteur) -> QString;
