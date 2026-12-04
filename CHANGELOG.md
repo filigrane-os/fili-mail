@@ -3,7 +3,7 @@
 ## 1.14.0
 
 - Links to messages: "Copy Message Link" and "Add to Note" (message menu and bar menu). The link
-  (`message://%3CMessage-ID%3E`) follows the message from folder to folder; `fili-mail LINK`, or a click in Carnet,
+  (`message:%3CMessage-ID%3E`) follows the message from folder to folder; `fili-mail LINK`, or a click in Carnet,
   finds it in the accounts and shows it.
 
 ## 1.13.1

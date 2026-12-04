@@ -1,5 +1,6 @@
-//! A link to one message that survives its moves between folders: `message://%3CMESSAGE-ID%3E`, built from the
-//! Message-ID header (the form Apple Mail uses, so a note holding it also opens there). `fili-mail LINK` opens it.
+//! A link to one message that survives its moves between folders: `message:%3CMESSAGE-ID%3E`, built from the
+//! Message-ID header (the scheme of Apple Mail). `fili-mail LINK` opens it. No `//`: what follows would be a host name,
+//! where an encoded `<` is not allowed, and Qt then reads the whole address as empty.
 
 const MAX: usize = 998;
 
@@ -16,7 +17,7 @@ fn clean(id: &str) -> Option<&str> {
 
 /// The link of a Message-ID header; None for a message without a usable one
 pub fn url(message_id: &str) -> Option<String> {
-    let mut out = String::from("message://%3C");
+    let mut out = String::from("message:%3C");
     for b in clean(message_id)?.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~@+=$!".contains(&b) {
             out.push(b as char);
@@ -90,6 +91,7 @@ mod tests {
         for id in ["<abc.123@mail.example.org>", "<a/b?c#d%e&f(g)@x>", "<CAJ+x=y_z@mail.gmail.com>", "<é@x>"] {
             let link = url(id).unwrap();
             assert!(!link.contains(['(', ')', ' ']), "{link}");
+            assert!(link.starts_with("message:%3C"), "no host part, Qt would drop it: {link}");
             assert_eq!(parse(&link).as_deref(), Some(&id[1..id.len() - 1]), "{link}");
         }
     }
@@ -112,7 +114,7 @@ mod tests {
 
     #[test]
     fn markdown_keeps_the_subject_inside_the_link() {
-        assert_eq!(markdown("Re: [list]\nhello", "<a@x>").unwrap(), "[Re: list hello](message://%3Ca@x%3E)");
+        assert_eq!(markdown("Re: [list]\nhello", "<a@x>").unwrap(), "[Re: list hello](message:%3Ca@x%3E)");
         assert!(markdown("  ", "<a@x>").unwrap().starts_with("[(no subject)]("));
         assert_eq!(markdown("Hi", ""), None);
     }
