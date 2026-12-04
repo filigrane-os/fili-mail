@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.2
+
+- Theme: fili-ui 0.20.0 (the theme's colours by name, secondary and info roles).
+
 ## 1.13.1
 
 - The window follows the theme in use, named themes included (Luxe...): the theme is read by the kit.
