@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.3
+
+- A window that needs you also tells the compositor: niri marks it urgent and its icon in the taskbar takes the accent.
+
 ## 1.13.2
 
 - Theme: fili-ui 0.20.0 (the theme's colours by name, secondary and info roles).
