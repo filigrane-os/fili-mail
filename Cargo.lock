@@ -816,7 +816,7 @@ dependencies = [
 
 [[package]]
 name = "fili-mail"
-version = "1.13.2"
+version = "1.13.3"
 dependencies = [
  "base64",
  "cc",
