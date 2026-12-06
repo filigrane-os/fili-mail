@@ -675,6 +675,18 @@ ApplicationWindow {
         flashText = said;
         flashClear.restart();
     }
+    // The open message in the Print panel, as the reader shows it
+    function printMessage() {
+        const s = reader.summary;
+        if (!s) return;
+        const error = Facteur.printMessage(JSON.stringify({
+            subject: s.subject || "", from: s.from || [], to: s.to || [], cc: s.cc || [], date: s.fullTime || "",
+            text: reader.textMode, body: reader.body, rich: reader.rich, html: reader.html,
+            attachments: (reader.attachments || []).map(a => a.filename || "")
+        }));
+        flashText = error === "" ? "" : Facteur.tr("Not printed: %1").replace("%1", error);
+        if (error !== "") flashClear.restart();
+    }
     // A mailto: link or a compose: command (fili-mail --attach FILE, the Share sheet of the other applications)
     function openLink(link) {
         if (/^message:/i.test(link)) { openMessageLink(link); return }
@@ -1304,6 +1316,7 @@ ApplicationWindow {
             }
             else if (name === "refresh") win.refresh();
             else if (name === "add-to-agenda") { if (onMessage) win.addToAgenda() }
+            else if (name === "print") { if (onMessage) win.printMessage() }
             else if (name === "copy-message-link" || name === "add-to-note") { if (onMessage) win.useMessageLink(name) }
             else if (name === "load-pictures") { if (reader.remoteImages > 0 && !reader.loadingImages) { reader.loadingImages = true; Facteur.loadImages(win.selectedRef.acct, win.selectedRef.id) } }
             else if (name === "undo-send") win.undoSend();
@@ -1577,6 +1590,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Alt+Right"]; enabled: !win.adding && win.hindex < win.history.length - 1; onActivated: win.go(1) }
     Shortcut { sequences: ["Ctrl+F"]; enabled: !win.adding && win.account !== "" && !win.composing; onActivated: win.openSearch() }
     Shortcut { sequences: ["Ctrl+N"]; enabled: !win.adding && win.account !== ""; onActivated: win.startCompose("new") }
+    Shortcut { sequence: "Ctrl+P"; enabled: !win.adding && !win.composing && win.selectedId !== ""; onActivated: win.printMessage() }
     Shortcut { sequences: ["Ctrl+Shift+R"]; enabled: !win.adding && !win.composing; onActivated: win.startCompose("reply") }
     Shortcut { sequences: ["Ctrl+Alt+R"]; enabled: !win.adding && !win.composing; onActivated: win.startCompose("replyall") }
     Shortcut { sequences: ["Ctrl+Shift+F"]; enabled: !win.adding && !win.composing; onActivated: win.startCompose("forward") }

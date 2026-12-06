@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.0
+
+- Print: File > Print… (Ctrl+P) opens the Print panel for the open message
+
 ## 1.15.0
 
 - Links to messages: "Copy Message Link" and "Add to Note" (message menu and bar menu; Carnet then shows the line, needs 0.2.0). The link

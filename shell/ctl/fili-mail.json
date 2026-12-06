@@ -195,6 +195,11 @@
       "label": "Add to Agenda"
     },
     {
+      "name": "print",
+      "label": "Print…",
+      "keys": "Ctrl+P"
+    },
+    {
       "name": "copy-message-link",
       "label": "Copy Message Link"
     },

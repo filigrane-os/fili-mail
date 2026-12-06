@@ -24,6 +24,7 @@ pub mod message;
 pub mod message_link;
 pub mod outbox;
 pub mod platform;
+pub mod print_page;
 pub mod process;
 pub mod process_name;
 pub mod providers;

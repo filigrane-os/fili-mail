@@ -53,6 +53,7 @@ pub const ACTIONS: &[&str] = &[
     "send-now",
     "load-pictures",
     "add-to-agenda",
+    "print",
     "copy-message-link",
     "add-to-note",
     "debug",
