@@ -134,6 +134,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "addToNote"]
         fn add_to_note(self: &Facteur, text: &QString) -> QString;
+        // The open message in the Print panel (fili-print). `json`: what the reader shows (see `print_page`); returns "" or an error text
+        #[qinvokable]
+        #[cxx_name = "printMessage"]
+        fn print_message(self: &Facteur, json: &QString) -> QString;
         // The message of a `message:` link, the account shown first; answered by `messageFound` ({account, id} or {error})
         #[qinvokable]
         #[cxx_name = "findMessage"]
@@ -990,6 +994,24 @@ impl qobject::Facteur {
             Ok(_) => "note_failed",
             Err(_) => "notes_missing",
         })
+    }
+
+    pub fn print_message(&self, json: &QString) -> QString {
+        let t = |s: &str| super::i18n::tr(s);
+        let result = (|| -> Result<(), String> {
+            let message: serde_json::Value =
+                serde_json::from_str(&json.to_string()).map_err(|e| e.to_string())?;
+            let labels = serde_json::json!({
+                "from": t("From"), "to": t("To"), "cc": t("Cc"), "date": t("Date"),
+                "attachments": t("Attachments"), "no_subject": t("(no subject)"),
+            });
+            let (title, body) = fili_mail::print_page::page_body(&message, &labels);
+            let html = fili_ui::print::page(&title, &body, "");
+            fili_ui::print::print_html("fili-mail", &title, &html)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })();
+        QString::from(&result.err().unwrap_or_default())
     }
 
     pub fn find_message(self: Pin<&mut Self>, link: &QString, current: &QString) {
