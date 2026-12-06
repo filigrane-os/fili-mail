@@ -234,7 +234,6 @@ FiliDialog {
 
     // Buttons left of Back / Done
     actions: [
-        FiliButton { visible: dlg.view === "list"; label: Facteur.tr("New Filter"); onClicked: dlg.create("") },
         FiliButton {
             visible: dlg.view === "list" && dlg.filters.length > 0
             enabledState: !dlg.busy
@@ -414,6 +413,14 @@ FiliDialog {
                     }
                     onClicked: send()
                 }
+            }
+            FiliDivider {
+                visible: dlg.liaOn
+                text: Facteur.tr("or").toUpperCase()
+            }
+            FiliButton {
+                label: Facteur.tr("New Filter")
+                onClicked: dlg.create("")
             }
             Text {
                 visible: dlg.notice !== ""
