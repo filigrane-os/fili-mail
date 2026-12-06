@@ -9,9 +9,18 @@ pub const MAX_PICTURE: usize = 8 * 1024 * 1024;
 
 /// (extension, width, height) of a picture, None when the bytes are not a supported image.
 pub fn describe(b: &[u8]) -> Option<(&'static str, u32, u32)> {
-    let be32 = |i: usize| b.get(i..i + 4).map(|x| u32::from_be_bytes([x[0], x[1], x[2], x[3]]));
-    let le16 = |i: usize| b.get(i..i + 2).map(|x| u32::from(u16::from_le_bytes([x[0], x[1]])));
-    let le24 = |i: usize| b.get(i..i + 3).map(|x| u32::from(x[0]) | u32::from(x[1]) << 8 | u32::from(x[2]) << 16);
+    let be32 = |i: usize| {
+        b.get(i..i + 4)
+            .map(|x| u32::from_be_bytes([x[0], x[1], x[2], x[3]]))
+    };
+    let le16 = |i: usize| {
+        b.get(i..i + 2)
+            .map(|x| u32::from(u16::from_le_bytes([x[0], x[1]])))
+    };
+    let le24 = |i: usize| {
+        b.get(i..i + 3)
+            .map(|x| u32::from(x[0]) | u32::from(x[1]) << 8 | u32::from(x[2]) << 16)
+    };
     if b.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Some(("png", be32(16)?, be32(20)?));
     }
@@ -91,7 +100,9 @@ pub fn store_bytes(bytes: &[u8]) -> Option<(String, u32, u32)> {
 /// Same for a `data:image/...;base64,` URI.
 pub fn store_data_uri(uri: &str) -> Option<(String, u32, u32)> {
     let (head, payload) = uri.split_once(',')?;
-    if !head.to_ascii_lowercase().starts_with("data:image/") || !head.to_ascii_lowercase().ends_with(";base64") {
+    if !head.to_ascii_lowercase().starts_with("data:image/")
+        || !head.to_ascii_lowercase().ends_with(";base64")
+    {
         return None;
     }
     store_bytes(&STANDARD.decode(payload.trim()).ok()?)
@@ -110,7 +121,9 @@ mod tests {
         let mut gif = b"GIF89a".to_vec();
         gif.extend_from_slice(&[44, 1, 10, 0]);
         assert_eq!(describe(&gif), Some(("gif", 300, 10)));
-        let jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 50, 0, 60, 1, 0, 0];
+        let jpeg = [
+            0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 50, 0, 60, 1, 0, 0,
+        ];
         assert_eq!(describe(&jpeg), Some(("jpg", 60, 50)));
     }
 

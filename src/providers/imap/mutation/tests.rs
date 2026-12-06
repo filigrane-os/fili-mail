@@ -316,15 +316,30 @@ async fn empty_trash_server(exists: u32, batch: u32) -> (u16, tokio::task::JoinH
         write(&mut w, b"O1 OK login\r\n").await.unwrap();
         for _ in 0..2 {
             assert_eq!(line(&mut w).await.unwrap(), b"O1 CAPABILITY\r\n");
-            write(&mut w, b"* CAPABILITY IMAP4rev1\r\nO1 OK capabilities\r\n").await.unwrap();
+            write(&mut w, b"* CAPABILITY IMAP4rev1\r\nO1 OK capabilities\r\n")
+                .await
+                .unwrap();
         }
         assert_eq!(line(&mut w).await.unwrap(), b"O1 LIST \"\" \"*\"\r\n");
-        write(&mut w, b"* LIST () \"/\" INBOX\r\n* LIST (\\Trash) \"/\" Bin\r\nO1 OK folders\r\n").await.unwrap();
+        write(
+            &mut w,
+            b"* LIST () \"/\" INBOX\r\n* LIST (\\Trash) \"/\" Bin\r\nO1 OK folders\r\n",
+        )
+        .await
+        .unwrap();
         // Only the folder with the Trash role is touched, never INBOX
         assert_eq!(line(&mut w).await.unwrap(), b"O1 SELECT \"Bin\"\r\n");
-        write(&mut w, format!("* {exists} EXISTS\r\nO1 OK selected\r\n").as_bytes()).await.unwrap();
+        write(
+            &mut w,
+            format!("* {exists} EXISTS\r\nO1 OK selected\r\n").as_bytes(),
+        )
+        .await
+        .unwrap();
         if exists > 0 {
-            assert_eq!(line(&mut w).await.unwrap(), format!("O1 STORE 1:{batch} +FLAGS.SILENT (\\Deleted)\r\n").as_bytes());
+            assert_eq!(
+                line(&mut w).await.unwrap(),
+                format!("O1 STORE 1:{batch} +FLAGS.SILENT (\\Deleted)\r\n").as_bytes()
+            );
             write(&mut w, b"O1 OK flagged\r\n").await.unwrap();
             assert_eq!(line(&mut w).await.unwrap(), b"O1 EXPUNGE\r\n");
             write(&mut w, b"O1 OK expunged\r\n").await.unwrap();
@@ -344,7 +359,13 @@ async fn empty_trash_server(exists: u32, batch: u32) -> (u16, tokio::task::JoinH
 async fn empty_trash_deletes_everything_in_the_trash_folder_only() {
     let (port, peer) = empty_trash_server(3, 3).await;
     let p = params(port);
-    let result = call("imap.emptyTrash", &p, &std::sync::atomic::AtomicBool::new(false)).await.unwrap();
+    let result = call(
+        "imap.emptyTrash",
+        &p,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .await
+    .unwrap();
     assert_eq!(result["deleted"], 3);
     assert_eq!(result["remaining"], 0);
     peer.await.unwrap();
@@ -354,7 +375,13 @@ async fn empty_trash_deletes_everything_in_the_trash_folder_only() {
 async fn empty_trash_works_by_batches_of_500() {
     let (port, peer) = empty_trash_server(1200, 500).await;
     let p = params(port);
-    let result = call("imap.emptyTrash", &p, &std::sync::atomic::AtomicBool::new(false)).await.unwrap();
+    let result = call(
+        "imap.emptyTrash",
+        &p,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .await
+    .unwrap();
     assert_eq!(result["deleted"], 500);
     assert_eq!(result["remaining"], 700);
     peer.await.unwrap();
@@ -364,7 +391,13 @@ async fn empty_trash_works_by_batches_of_500() {
 async fn empty_trash_on_an_empty_trash_sends_no_store() {
     let (port, peer) = empty_trash_server(0, 0).await;
     let p = params(port);
-    let result = call("imap.emptyTrash", &p, &std::sync::atomic::AtomicBool::new(false)).await.unwrap();
+    let result = call(
+        "imap.emptyTrash",
+        &p,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .await
+    .unwrap();
     assert_eq!(result["deleted"], 0);
     peer.await.unwrap();
 }
@@ -380,16 +413,29 @@ async fn all_mail_trash(accepts_move: bool) -> Value {
         assert!(line(&mut w).await.unwrap().starts_with(b"O1 LOGIN"));
         write(&mut w, b"O1 OK login\r\n").await.unwrap();
         assert_eq!(line(&mut w).await.unwrap(), b"O1 CAPABILITY\r\n");
-        write(&mut w, b"* CAPABILITY IMAP4rev1 MOVE\r\nO1 OK capabilities\r\n").await.unwrap();
+        write(
+            &mut w,
+            b"* CAPABILITY IMAP4rev1 MOVE\r\nO1 OK capabilities\r\n",
+        )
+        .await
+        .unwrap();
         assert_eq!(line(&mut w).await.unwrap(), b"O1 SELECT \"All Mail\"\r\n");
         write(&mut w, b"O1 OK done\r\n").await.unwrap();
         // The MOVE is always tried first
-        assert_eq!(line(&mut w).await.unwrap(), b"O1 UID MOVE 7,9 \"Trash\"\r\n");
+        assert_eq!(
+            line(&mut w).await.unwrap(),
+            b"O1 UID MOVE 7,9 \"Trash\"\r\n"
+        );
         if accepts_move {
             write(&mut w, b"O1 OK moved\r\n").await.unwrap();
         } else {
-            write(&mut w, b"O1 NO operation not allowed\r\n").await.unwrap();
-            assert_eq!(line(&mut w).await.unwrap(), b"O1 UID COPY 7,9 \"Trash\"\r\n");
+            write(&mut w, b"O1 NO operation not allowed\r\n")
+                .await
+                .unwrap();
+            assert_eq!(
+                line(&mut w).await.unwrap(),
+                b"O1 UID COPY 7,9 \"Trash\"\r\n"
+            );
             write(&mut w, b"O1 OK copied\r\n").await.unwrap();
         }
         // (the connection goes back to the pool and stays open: no data is the answer)
@@ -402,7 +448,9 @@ async fn all_mail_trash(accepts_move: bool) -> Value {
     let mut p = params(port);
     p["ids"] = json!(["7:All Mail", "9:All Mail"]);
     let context = json!({"folders":[],"special":{"\\trash":"Trash","\\all":"All Mail"},"capabilities":["MOVE"]});
-    let result = super::super::execute_planned_action("imap.trash", &p, &context).await.unwrap();
+    let result = super::super::execute_planned_action("imap.trash", &p, &context)
+        .await
+        .unwrap();
     peer.await.unwrap();
     result
 }

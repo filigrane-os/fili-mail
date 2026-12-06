@@ -11,7 +11,9 @@ fn clean(id: &str) -> Option<&str> {
     let id = id.strip_suffix('>').unwrap_or(id);
     let fine = !id.is_empty()
         && id.len() <= MAX
-        && !id.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\\'));
+        && !id
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\\'));
     fine.then_some(id)
 }
 
@@ -34,7 +36,9 @@ fn decode(text: &str) -> Option<String> {
     let (mut out, mut i) = (Vec::with_capacity(bytes.len()), 0);
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            let hex = text.get(i + 1..i + 3).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+            let hex = text
+                .get(i + 1..i + 3)
+                .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))?;
             out.push(u8::from_str_radix(hex, 16).ok()?);
             i += 3;
         } else {
@@ -46,7 +50,8 @@ fn decode(text: &str) -> Option<String> {
 }
 
 pub fn is_link(arg: &str) -> bool {
-    arg.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("message:"))
+    arg.get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("message:"))
 }
 
 /// The Message-ID (without brackets) of a `message:` link, with or without `//` and encoded brackets
@@ -68,7 +73,11 @@ pub fn markdown(subject: &str, message_id: &str) -> Option<String> {
         .filter(|c| !matches!(c, '[' | ']' | '<' | '>' | '`' | '\\'))
         .collect();
     let subject = subject.split_whitespace().collect::<Vec<_>>().join(" ");
-    let subject = if subject.is_empty() { "(no subject)" } else { &subject };
+    let subject = if subject.is_empty() {
+        "(no subject)"
+    } else {
+        &subject
+    };
     Some(format!("[{subject}]({url})"))
 }
 
@@ -88,11 +97,23 @@ mod tests {
 
     #[test]
     fn a_link_comes_back_to_its_message_id() {
-        for id in ["<abc.123@mail.example.org>", "<a/b?c#d%e&f(g)@x>", "<CAJ+x=y_z@mail.gmail.com>", "<é@x>"] {
+        for id in [
+            "<abc.123@mail.example.org>",
+            "<a/b?c#d%e&f(g)@x>",
+            "<CAJ+x=y_z@mail.gmail.com>",
+            "<é@x>",
+        ] {
             let link = url(id).unwrap();
             assert!(!link.contains(['(', ')', ' ']), "{link}");
-            assert!(link.starts_with("message:%3C"), "no host part, Qt would drop it: {link}");
-            assert_eq!(parse(&link).as_deref(), Some(&id[1..id.len() - 1]), "{link}");
+            assert!(
+                link.starts_with("message:%3C"),
+                "no host part, Qt would drop it: {link}"
+            );
+            assert_eq!(
+                parse(&link).as_deref(),
+                Some(&id[1..id.len() - 1]),
+                "{link}"
+            );
         }
     }
 
@@ -104,7 +125,13 @@ mod tests {
 
     #[test]
     fn what_could_change_a_search_is_refused() {
-        for link in ["message://", "message://%3Ca%22%20OR%20ALL@x%3E", "message://%3Ca%0D%0A@x%3E", "message://%zz", "mailto:a@x"] {
+        for link in [
+            "message://",
+            "message://%3Ca%22%20OR%20ALL@x%3E",
+            "message://%3Ca%0D%0A@x%3E",
+            "message://%zz",
+            "mailto:a@x",
+        ] {
             assert_eq!(parse(link), None, "{link}");
         }
         assert_eq!(url(""), None);
@@ -114,8 +141,15 @@ mod tests {
 
     #[test]
     fn markdown_keeps_the_subject_inside_the_link() {
-        assert_eq!(markdown("Re: [list]\nhello", "<a@x>").unwrap(), "[Re: list hello](message:%3Ca@x%3E)");
-        assert!(markdown("  ", "<a@x>").unwrap().starts_with("[(no subject)]("));
+        assert_eq!(
+            markdown("Re: [list]\nhello", "<a@x>").unwrap(),
+            "[Re: list hello](message:%3Ca@x%3E)"
+        );
+        assert!(
+            markdown("  ", "<a@x>")
+                .unwrap()
+                .starts_with("[(no subject)](")
+        );
         assert_eq!(markdown("Hi", ""), None);
     }
 }

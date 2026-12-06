@@ -12,6 +12,9 @@ pub mod compose;
 pub mod contacts;
 pub mod credentials;
 pub mod daemon;
+// Rules that sort the inbox (the state lock and private files are Unix, like the daemon)
+#[cfg(unix)]
+pub mod filters;
 pub mod folder_unread;
 // The log, the Debug panel's source and the incidents (libc: Unix only, like the daemon)
 #[cfg(unix)]

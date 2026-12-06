@@ -9,7 +9,10 @@ fn main() {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let cwd = std::env::current_dir().unwrap_or_default();
         // A message: link (in a note, in any application): that message, in the open window when there is one
-        let others: Vec<&String> = args.iter().filter(|a| !fili_mail::window_parts::is_flag(a)).collect();
+        let others: Vec<&String> = args
+            .iter()
+            .filter(|a| !fili_mail::window_parts::is_flag(a))
+            .collect();
         if let [link] = others[..]
             && fili_mail::message_link::is_link(link)
         {
@@ -39,7 +42,11 @@ fn main() {
                 ok
             });
             if !compose.is_empty() {
-                let command = if compose.files.is_empty() { compose.mailto.clone().unwrap_or_default() } else { compose.to_command() };
+                let command = if compose.files.is_empty() {
+                    compose.mailto.clone().unwrap_or_default()
+                } else {
+                    compose.to_command()
+                };
                 if ctl::send_compose(&command) {
                     ctl::focus_existing();
                     return;

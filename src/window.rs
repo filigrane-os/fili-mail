@@ -37,7 +37,8 @@ pub fn available() -> bool {
 }
 
 fn on_path(program: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
 }
 
 // Runs one action of the list without waiting for it; false when the name is not on the list or niri is absent
@@ -45,13 +46,24 @@ pub fn run(name: &str) -> bool {
     if !ACTIONS.contains(&name) || !available() {
         return false;
     }
-    Command::new("niri").args(["msg", "action", name]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
+    Command::new("niri")
+        .args(["msg", "action", name])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
 }
 
 // First numbers of the array that follows `"key":[` in niri's JSON (compact), for example `"window_size":[1431,567]`
 fn numbers(json: &str, key: &str, count: usize) -> Option<Vec<f64>> {
     let at = json.find(&format!("\"{key}\":["))? + key.len() + 4;
-    let list: Vec<f64> = json[at..].split(']').next()?.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+    let list: Vec<f64> = json[at..]
+        .split(']')
+        .next()?
+        .split(',')
+        .filter_map(|n| n.trim().parse().ok())
+        .collect();
     (list.len() >= count).then_some(list)
 }
 
@@ -67,7 +79,15 @@ pub fn state() -> String {
     if !available() {
         return String::new();
     }
-    let run = |args: &[&str]| Command::new("niri").args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let run = |args: &[&str]| {
+        Command::new("niri")
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default()
+    };
     let window = run(&["msg", "-j", "focused-window"]);
     let mut on = state_of(&window, &run(&["msg", "-j", "focused-output"]));
     if stacked(&window, &run(&["msg", "-j", "windows"])) {
@@ -79,9 +99,21 @@ pub fn state() -> String {
 // Whether the focused window shares its column with other tiled windows: the "join" actions then take it out of the
 // column instead of merging it into the neighbour, and the column actions (tabs, move up/down) have something to act on
 fn stacked(window: &str, windows: &str) -> bool {
-    let key = |w: &str| Some((number(w, "workspace_id")?, numbers(w, "pos_in_scrolling_layout", 2)?[0]));
-    let Some(mine) = key(window) else { return false };
-    windows.split("{\"id\":").skip(1).filter(|w| !w.contains("\"is_floating\":true") && key(w) == Some(mine)).count() > 1
+    let key = |w: &str| {
+        Some((
+            number(w, "workspace_id")?,
+            numbers(w, "pos_in_scrolling_layout", 2)?[0],
+        ))
+    };
+    let Some(mine) = key(window) else {
+        return false;
+    };
+    windows
+        .split("{\"id\":")
+        .skip(1)
+        .filter(|w| !w.contains("\"is_floating\":true") && key(w) == Some(mine))
+        .count()
+        > 1
 }
 
 fn state_of(window: &str, output: &str) -> Vec<&'static str> {
@@ -92,7 +124,13 @@ fn state_of(window: &str, output: &str) -> Vec<&'static str> {
     }
     // The size that counts is the logical one (the "modes" of the output also have a width and a height)
     let logical = output.find("\"logical\"").map_or("", |i| &output[i..]);
-    let (Some(size), Some(out_w), Some(out_h)) = (numbers(window, "window_size", 2), number(logical, "width"), number(logical, "height")) else { return on };
+    let (Some(size), Some(out_w), Some(out_h)) = (
+        numbers(window, "window_size", 2),
+        number(logical, "width"),
+        number(logical, "height"),
+    ) else {
+        return on;
+    };
     if !floating {
         if size[0] >= out_w * 0.95 {
             on.push("maximize-column");
@@ -115,8 +153,18 @@ mod tests {
         let tiled = r#"{"id":1,"is_floating":false,"layout":{"window_size":[1431,567],"tile_size":[1430.8,566.8]}}"#;
         let full = r#"{"id":1,"is_floating":false,"layout":{"window_size":[1462,914]}}"#;
         let small = r#"{"id":1,"is_floating":true,"layout":{"window_size":[700,500]}}"#;
-        assert_eq!(state_of(tiled, out), vec!["maximize-column", "expand-column-to-available-width"]);
-        assert_eq!(state_of(full, out), vec!["maximize-column", "expand-column-to-available-width", "maximize-window-to-edges"]);
+        assert_eq!(
+            state_of(tiled, out),
+            vec!["maximize-column", "expand-column-to-available-width"]
+        );
+        assert_eq!(
+            state_of(full, out),
+            vec![
+                "maximize-column",
+                "expand-column-to-available-width",
+                "maximize-window-to-edges"
+            ]
+        );
         assert_eq!(state_of(small, out), vec!["toggle-window-floating"]);
         assert!(state_of("", "").is_empty());
     }

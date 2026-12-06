@@ -234,7 +234,9 @@ fn remembered_file(cached: &Path) -> PathBuf {
 /// Keep the senders and recipients of listed messages (`messages` of a `mail.list` answer) for the recipient
 /// suggestions: the engine's own cache stays empty in the window, so this is what "addresses of received mail" is.
 pub fn remember(messages: &Value) {
-    let Ok(dirs) = crate::platform::dirs::AppDirs::discover() else { return };
+    let Ok(dirs) = crate::platform::dirs::AppDirs::discover() else {
+        return;
+    };
     let file = remembered_file(&dirs.cache);
     let mut book = Book::new();
     if let Some(raw) = read(&file).and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
@@ -249,7 +251,11 @@ pub fn remember(messages: &Value) {
             }
         }
         for person in people {
-            let name = person["name"].as_str().filter(|s| !s.is_empty()).or_else(|| person["display"].as_str()).unwrap_or("");
+            let name = person["name"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| person["display"].as_str())
+                .unwrap_or("");
             let email = person["email"].as_str().unwrap_or("");
             let name = if name == email { "" } else { name };
             collect(&mut book, name, email);
@@ -263,7 +269,13 @@ pub fn remember(messages: &Value) {
     }
     let list: Vec<_> = book.into_values().collect();
     // Private: these are the people the user writes with
-    if let Ok(mut out) = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&file) {
+    if let Ok(mut out) = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&file)
+    {
         let _ = std::io::Write::write_all(&mut out, json!(list).to_string().as_bytes());
     }
 }
@@ -303,7 +315,9 @@ fn discover(home: &Path, config: &Path, cached: &Path) -> Value {
         thunderbird(&mut book, &home.join(name))
     }
     cache(&mut book, &cached.join("fili-mail"));
-    if let Some(raw) = read(&remembered_file(cached)).and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+    if let Some(raw) =
+        read(&remembered_file(cached)).and_then(|s| serde_json::from_str::<Value>(&s).ok())
+    {
         json_book(&mut book, &raw)
     }
     if let Some(raw) = read(&config.join("fili-mail/contacts.json"))
@@ -342,7 +356,11 @@ pub fn provider_rows(local: &Value, google: &[(String, Value)]) -> Value {
         let mut row = json!({"v":1,"id":id,"name":contact["name"].as_str().unwrap_or(""),
             "emails":[email],"phones":[],"source":source});
         // The icon of the organization behind the address: the file when kept, else the command that fetches it
-        if let Some(domain) = email.rsplit_once('@').map(|(_, d)| d.to_lowercase()).filter(|d| favicon::valid(d) && !favicon::webmail(d)) {
+        if let Some(domain) = email
+            .rsplit_once('@')
+            .map(|(_, d)| d.to_lowercase())
+            .filter(|d| favicon::valid(d) && !favicon::webmail(d))
+        {
             match favicon::cached(&domain) {
                 Some(f) => row["photo"] = json!(f.display().to_string()),
                 None => row["photo_cmd"] = json!(format!("fili-mail favicon {domain}")),
@@ -371,7 +389,9 @@ pub fn provider_rows(local: &Value, google: &[(String, Value)]) -> Value {
             });
             if let Some(email) = email
                 && let Some(list) = entry["emails"].as_array_mut()
-                && !list.iter().any(|e| e.as_str().is_some_and(|x| x.eq_ignore_ascii_case(email)))
+                && !list
+                    .iter()
+                    .any(|e| e.as_str().is_some_and(|x| x.eq_ignore_ascii_case(email)))
             {
                 list.push(json!(email));
             }
@@ -387,7 +407,8 @@ pub fn provider_rows(local: &Value, google: &[(String, Value)]) -> Value {
             if rows.len() >= MAX_CONTACTS {
                 break;
             }
-            let empty = row["name"] == "" && row["emails"] == json!([]) && row["phones"] == json!([]);
+            let empty =
+                row["name"] == "" && row["emails"] == json!([]) && row["phones"] == json!([]);
             if !empty {
                 rows.push(row);
             }
@@ -452,9 +473,15 @@ mod tests {
         );
         // An organization's address gets its icon: the file when kept, else the command that fetches it
         let org = provider_rows(&json!([{"name":"Shop","email":"hi@shop-zz.example"}]), &[]);
-        assert!(org[0]["photo"].is_string() || org[0]["photo_cmd"] == "fili-mail favicon shop-zz.example");
+        assert!(
+            org[0]["photo"].is_string()
+                || org[0]["photo_cmd"] == "fili-mail favicon shop-zz.example"
+        );
         assert_eq!(rows[1]["id"], "google:me@gmail.com:people/c1");
-        assert_eq!(rows[1]["emails"], json!(["bob@example.org", "bob@work.example"]));
+        assert_eq!(
+            rows[1]["emails"],
+            json!(["bob@example.org", "bob@work.example"])
+        );
         assert_eq!(rows[1]["phones"], json!(["+33612345678"]));
         assert_eq!(rows[1]["account"], "me@gmail.com");
         assert_eq!(rows[1]["source"], "google");

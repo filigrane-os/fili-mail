@@ -816,7 +816,7 @@ dependencies = [
 
 [[package]]
 name = "fili-mail"
-version = "1.14.0"
+version = "1.15.0"
 dependencies = [
  "base64",
  "cc",
@@ -862,8 +862,8 @@ dependencies = [
 
 [[package]]
 name = "fili-ui"
-version = "0.18.0"
-source = "git+https://github.com/filigrane-os/fili-ui?tag=v0.18.0#e8d11b9ba3bd669678ed63cb24a07e07ffd7cde2"
+version = "0.22.0"
+source = "git+https://github.com/filigrane-os/fili-ui?tag=v0.22.0#de97dd0c6d1b1550c4242fa97f4881db8816e316"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -2393,6 +2393,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_spanned"
+version = "1.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
 name = "serde_urlencoded"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2711,6 +2720,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1340ea94a5856333492c9064b02c778b191dd2c853778d9609debdcdfea3a614"
 dependencies = [
  "indexmap",
+ "serde_core",
+ "serde_spanned",
  "toml_datetime",
  "toml_parser",
  "toml_writer",

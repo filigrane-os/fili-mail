@@ -37,7 +37,13 @@ pub mod qobject {
         // Create a Gmail label with a colour (hex background and text, from Gmail's palette); answered by `labelCreated`
         #[qinvokable]
         #[cxx_name = "createLabel"]
-        fn create_label(self: Pin<&mut Facteur>, account: &QString, name: &QString, background: &QString, text: &QString);
+        fn create_label(
+            self: Pin<&mut Facteur>,
+            account: &QString,
+            name: &QString,
+            background: &QString,
+            text: &QString,
+        );
         #[qsignal]
         #[cxx_name = "labelCreated"]
         fn label_created(self: Pin<&mut Facteur>, account: &QString, result: &QString);
@@ -103,6 +109,18 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "askLia"]
         fn ask_lia(self: &Facteur);
+        // Describe a filter (or anything about the mail) to the assistant: opens its drawer on a new session about Facteur
+        #[qinvokable]
+        #[cxx_name = "askLiaAbout"]
+        fn ask_lia_about(self: &Facteur, text: &QString);
+        // A call of the filters (`filters.list|save|remove|enable|preview|run|folders|log`, params as JSON); answered by
+        // `filtersAnswered` with the same tag: the JSON result, or {"error": code}
+        #[qinvokable]
+        #[cxx_name = "filtersCall"]
+        fn filters_call(self: Pin<&mut Facteur>, tag: &QString, method: &QString, params: &QString);
+        #[qsignal]
+        #[cxx_name = "filtersAnswered"]
+        fn filters_answered(self: Pin<&mut Facteur>, tag: &QString, result: &QString);
         #[qinvokable]
         #[cxx_name = "liaAvailable"]
         fn lia_available(self: &Facteur) -> bool;
@@ -177,7 +195,14 @@ pub mod qobject {
         // Rename / recolour / delete a Gmail label; answered by `labelChanged` (account, JSON result)
         #[qinvokable]
         #[cxx_name = "updateLabel"]
-        fn update_label(self: Pin<&mut Facteur>, account: &QString, id: &QString, name: &QString, background: &QString, text: &QString);
+        fn update_label(
+            self: Pin<&mut Facteur>,
+            account: &QString,
+            id: &QString,
+            name: &QString,
+            background: &QString,
+            text: &QString,
+        );
         #[qinvokable]
         #[cxx_name = "deleteLabel"]
         fn delete_label(self: Pin<&mut Facteur>, account: &QString, id: &QString);
@@ -196,7 +221,12 @@ pub mod qobject {
         // (JSON {count} or {error})
         #[qinvokable]
         #[cxx_name = "actSender"]
-        fn act_sender(self: Pin<&mut Facteur>, account: &QString, operation: &QString, email: &QString);
+        fn act_sender(
+            self: Pin<&mut Facteur>,
+            account: &QString,
+            operation: &QString,
+            email: &QString,
+        );
         // Mark every unread message of a mailbox ("inbox", "spam", "folder:NAME"...) as read; answered like `actSender`
         // (`bulkActed` with the mailbox in place of the address)
         #[qinvokable]
@@ -217,10 +247,22 @@ pub mod qobject {
         // The messages found are being changed, batch after batch: how many are done out of how many
         #[qsignal]
         #[cxx_name = "bulkApplying"]
-        fn bulk_applying(self: Pin<&mut Facteur>, account: &QString, operation: &QString, done: i32, total: i32);
+        fn bulk_applying(
+            self: Pin<&mut Facteur>,
+            account: &QString,
+            operation: &QString,
+            done: i32,
+            total: i32,
+        );
         #[qsignal]
         #[cxx_name = "bulkActed"]
-        fn bulk_acted(self: Pin<&mut Facteur>, account: &QString, operation: &QString, email: &QString, result: &QString);
+        fn bulk_acted(
+            self: Pin<&mut Facteur>,
+            account: &QString,
+            operation: &QString,
+            email: &QString,
+            result: &QString,
+        );
         // Change messages: operation read, unread, star, unstar, archive, trash or spam; ids = JSON array.
         // Answered by `acted` (account, operation, ids, JSON result)
         #[qinvokable]
@@ -236,7 +278,14 @@ pub mod qobject {
         // Messages of a mailbox of an account, narrowed by a search text (may be empty); answered by `listed` (JSON: {messages, estimate} or {error}).
         // `generation` comes back as it was given: the window counts its refreshes and drops the answers of an earlier one
         #[qinvokable]
-        fn list(self: Pin<&mut Facteur>, account: &QString, mailbox: &QString, query: &QString, token: &QString, generation: i32);
+        fn list(
+            self: Pin<&mut Facteur>,
+            account: &QString,
+            mailbox: &QString,
+            query: &QString,
+            token: &QString,
+            generation: i32,
+        );
         #[qsignal]
         fn listed(
             self: Pin<&mut Facteur>,
@@ -274,7 +323,12 @@ pub mod qobject {
         fn count_category(self: Pin<&mut Facteur>, account: &QString, category: &QString);
         #[qsignal]
         #[cxx_name = "categoryCounted"]
-        fn category_counted(self: Pin<&mut Facteur>, account: &QString, category: &QString, count: i32);
+        fn category_counted(
+            self: Pin<&mut Facteur>,
+            account: &QString,
+            category: &QString,
+            count: i32,
+        );
         // One message; answered by `opened` (JSON)
         #[qinvokable]
         #[cxx_name = "openMessage"]
@@ -288,17 +342,34 @@ pub mod qobject {
         // Save an attachment of a message to the Downloads folder; answered by `attachmentSaved` ({path} or {error})
         #[qinvokable]
         #[cxx_name = "saveAttachment"]
-        fn save_attachment(self: Pin<&mut Facteur>, account: &QString, id: &QString, attachment: &QString, filename: &QString);
+        fn save_attachment(
+            self: Pin<&mut Facteur>,
+            account: &QString,
+            id: &QString,
+            attachment: &QString,
+            filename: &QString,
+        );
         // Open an attachment with the desktop's application (saved in the runtime directory first); answered by
         // `attachmentSaved` ({path, opened: true} or {error})
         #[qinvokable]
         #[cxx_name = "openAttachment"]
-        fn open_attachment(self: Pin<&mut Facteur>, account: &QString, id: &QString, attachment: &QString, filename: &QString);
+        fn open_attachment(
+            self: Pin<&mut Facteur>,
+            account: &QString,
+            id: &QString,
+            attachment: &QString,
+            filename: &QString,
+        );
         // Save every attachment (JSON [{attachmentId, filename}]) to the Downloads folder; answered by
         // `attachmentSaved` ({count, path} or {error})
         #[qinvokable]
         #[cxx_name = "saveAllAttachments"]
-        fn save_all_attachments(self: Pin<&mut Facteur>, account: &QString, id: &QString, list: &QString);
+        fn save_all_attachments(
+            self: Pin<&mut Facteur>,
+            account: &QString,
+            id: &QString,
+            list: &QString,
+        );
         #[qsignal]
         #[cxx_name = "attachmentSaved"]
         fn attachment_saved(self: Pin<&mut Facteur>, result: &QString);
@@ -366,7 +437,12 @@ use fili_mail::{
 };
 use qobject::*;
 use serde_json::{Value, json};
-use std::{collections::HashMap, env, path::PathBuf, sync::{Mutex, OnceLock}};
+use std::{
+    collections::HashMap,
+    env,
+    path::PathBuf,
+    sync::{Mutex, OnceLock},
+};
 
 #[derive(Default)]
 pub struct FacteurRust {
@@ -447,7 +523,8 @@ async fn apply_in_batches(
     let mut error: Option<&'static str> = None;
     let mut refused = false;
     for chunk in ids.chunks(BULK_BATCH) {
-        let params = json!({"account": account, "operation": operation, "ids": chunk, "execute": true});
+        let params =
+            json!({"account": account, "operation": operation, "ids": chunk, "execute": true});
         match session.dispatch("mail.act", &params).await {
             Ok(v) => {
                 // What the provider refused is `failedIds`. The confirmed ones cannot be compared with the batch: an action
@@ -460,7 +537,10 @@ async fn apply_in_batches(
         }
         let _ = qt.queue({
             let (account, operation) = (account.to_owned(), operation.to_owned());
-            let (d, t) = (i32::try_from(done).unwrap_or(i32::MAX), i32::try_from(total).unwrap_or(i32::MAX));
+            let (d, t) = (
+                i32::try_from(done).unwrap_or(i32::MAX),
+                i32::try_from(total).unwrap_or(i32::MAX),
+            );
             move |f| f.bulk_applying(&QString::from(&account), &QString::from(&operation), d, t)
         });
         if error.is_some() {
@@ -483,7 +563,10 @@ async fn act_sender_run(
     operation: &str,
     email: &str,
 ) -> Result<Value, &'static str> {
-    if !matches!(operation, "archive" | "trash" | "spam") || email.is_empty() || email.contains(['"', '\\']) {
+    if !matches!(operation, "archive" | "trash" | "spam")
+        || email.is_empty()
+        || email.contains(['"', '\\'])
+    {
         return Err("invalid_params");
     }
     let query = format!("from:{email}");
@@ -495,12 +578,19 @@ async fn act_sender_run(
             places.push(("spam", None));
         }
         // IMAP: the folders and labels the user made (Gmail has no such answer: its "archive" already means every label)
-        if let Ok(answer) = session.dispatch("imap.folders", &json!({"accountId": account})).await {
+        if let Ok(answer) = session
+            .dispatch("imap.folders", &json!({"accountId": account}))
+            .await
+        {
             for l in answer["labels"].as_array().cloned().unwrap_or_default() {
                 let raw = l["rawName"].as_str().unwrap_or("");
                 // "Labels/…" (Proton Bridge) are labels on messages that also sit in a real folder: the server refuses to move
                 // a message out of one ("operation not allowed"), and the real folder is searched anyway
-                if l["system"] == false && !raw.is_empty() && !raw.starts_with("Labels/") && !matches!(raw, "Labels" | "Folders" | "All Mail" | "INBOX" | "Starred") {
+                if l["system"] == false
+                    && !raw.is_empty()
+                    && !raw.starts_with("Labels/")
+                    && !matches!(raw, "Labels" | "Folders" | "All Mail" | "INBOX" | "Starred")
+                {
                     places.push(("inbox", Some(raw.to_owned())));
                 }
             }
@@ -514,14 +604,17 @@ async fn act_sender_run(
         let mut token = String::new();
         let mut ok = false;
         loop {
-            let mut params = json!({"account": account, "mailbox": mailbox, "query": query, "limit": 50});
+            let mut params =
+                json!({"account": account, "mailbox": mailbox, "query": query, "limit": 50});
             if let Some(folder) = &folder {
                 params["folder"] = json!(folder);
             }
             if !token.is_empty() {
                 params["pageToken"] = json!(token);
             }
-            let Ok(page) = session.dispatch("mail.list", &params).await else { break };
+            let Ok(page) = session.dispatch("mail.list", &params).await else {
+                break;
+            };
             ok = true;
             for m in page["messages"].as_array().cloned().unwrap_or_default() {
                 if let Some(id) = m["id"].as_str() {
@@ -549,7 +642,11 @@ async fn act_sender_run(
     }
     if ids.is_empty() {
         // Nothing found because every place failed is an error, not "no message"
-        return if failed == asked { Err("mail_list_failed") } else { Ok(json!({"count": 0, "total": 0, "truncated": false})) };
+        return if failed == asked {
+            Err("mail_list_failed")
+        } else {
+            Ok(json!({"count": 0, "total": 0, "truncated": false}))
+        };
     }
     // Some place failed to answer, or the cap was reached: the answer says the job may not be complete
     let truncated = ids.len() >= BULK_MAX || failed > 0;
@@ -568,7 +665,9 @@ async fn mark_box_read_run(
     let mut truncated = false;
     loop {
         let mut params = match mailbox.strip_prefix("folder:") {
-            Some(folder) => json!({"account": account, "mailbox": "inbox", "folder": folder, "query": "", "limit": 50}),
+            Some(folder) => {
+                json!({"account": account, "mailbox": "inbox", "folder": folder, "query": "", "limit": 50})
+            }
             None => json!({"account": account, "mailbox": mailbox, "query": "", "limit": 50}),
         };
         if !token.is_empty() {
@@ -712,19 +811,40 @@ impl qobject::Facteur {
         let qt = self.qt_thread();
         let (runtime, session) = engine();
         runtime.spawn(async move {
-            let out = match session.dispatch("gmail.labels", &json!({"accountId": account})).await {
+            let out = match session
+                .dispatch("gmail.labels", &json!({"accountId": account}))
+                .await
+            {
                 Ok(v) => v,
                 Err(_) => json!([]),
             };
-            let mut labels: Vec<Value> = out.as_array().cloned().unwrap_or_default().into_iter().filter(|l| l["system"] == false).collect();
+            let mut labels: Vec<Value> = out
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|l| l["system"] == false)
+                .collect();
             labels.sort_by_key(|l| l["rawName"].as_str().unwrap_or("").to_lowercase());
             let out = Value::Array(labels).to_string();
-            let _ = qt.queue(move |f| f.labels_loaded(&QString::from(&account), &QString::from(&out)));
+            let _ =
+                qt.queue(move |f| f.labels_loaded(&QString::from(&account), &QString::from(&out)));
         });
     }
 
-    pub fn create_label(self: Pin<&mut Self>, account: &QString, name: &QString, background: &QString, text: &QString) {
-        let (account, name, background, text) = (account.to_string(), name.to_string(), background.to_string(), text.to_string());
+    pub fn create_label(
+        self: Pin<&mut Self>,
+        account: &QString,
+        name: &QString,
+        background: &QString,
+        text: &QString,
+    ) {
+        let (account, name, background, text) = (
+            account.to_string(),
+            name.to_string(),
+            background.to_string(),
+            text.to_string(),
+        );
         let qt = self.qt_thread();
         let (runtime, session) = engine();
         runtime.spawn(async move {
@@ -752,7 +872,10 @@ impl qobject::Facteur {
     pub fn ui_get(&self, key: &QString) -> QString {
         let key = key.to_string();
         let text = std::fs::read_to_string(ui_file()).unwrap_or_default();
-        let value = text.lines().find_map(|l| l.strip_prefix(&format!("{key}="))).unwrap_or("");
+        let value = text
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}=")))
+            .unwrap_or("");
         QString::from(value)
     }
 
@@ -780,14 +903,59 @@ impl qobject::Facteur {
 
     pub fn ask_lia(&self) {
         use std::process::{Command, Stdio};
-        let child = Command::new("fili-ai").arg("here").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        let child = Command::new("fili-ai")
+            .arg("here")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
         if let Ok(mut child) = child {
             std::thread::spawn(move || child.wait());
         }
     }
 
+    pub fn ask_lia_about(&self, text: &QString) {
+        use std::process::{Command, Stdio};
+        let text = text.to_string();
+        if text.trim().is_empty() {
+            return;
+        }
+        // One argument, never through a shell
+        let child = Command::new("fili-ai")
+            .arg("here")
+            .arg(text)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        if let Ok(mut child) = child {
+            std::thread::spawn(move || child.wait());
+        }
+    }
+
+    pub fn filters_call(self: Pin<&mut Self>, tag: &QString, method: &QString, params: &QString) {
+        let (tag, method) = (tag.to_string(), method.to_string());
+        let params: Value = serde_json::from_str(&params.to_string()).unwrap_or_else(|_| json!({}));
+        let qt = self.qt_thread();
+        let (runtime, session) = engine();
+        runtime.spawn(async move {
+            // Only the filter methods: this is not a door to the rest of the backend
+            let out = if method.starts_with("filters.") {
+                match session.dispatch(&method, &params).await {
+                    Ok(v) => v.to_string(),
+                    Err(e) => error_json(e),
+                }
+            } else {
+                error_json("invalid_params")
+            };
+            let _ =
+                qt.queue(move |f| f.filters_answered(&QString::from(&tag), &QString::from(&out)));
+        });
+    }
+
     pub fn lia_available(&self) -> bool {
-        std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("fili-ai-daemon").is_file()))
+        std::env::var_os("PATH")
+            .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("fili-ai-daemon").is_file()))
     }
 
     // Wayland clipboard through wl-copy (which stays in the background as long as the text is the selection)
@@ -839,7 +1007,11 @@ impl qobject::Facteur {
 
     pub fn report_problem(&self, text: &QString) -> QString {
         let said = text.to_string();
-        let message = if said.trim().is_empty() { "Problem reported from the Debug panel".to_string() } else { said };
+        let message = if said.trim().is_empty() {
+            "Problem reported from the Debug panel".to_string()
+        } else {
+            said
+        };
         QString::from(&fili_mail::logs::incident("manual", &message, true).unwrap_or_default())
     }
 
@@ -855,7 +1027,11 @@ impl qobject::Facteur {
         let (key, value) = (key.to_string(), value.to_string());
         let path = ui_file();
         let old = std::fs::read_to_string(&path).unwrap_or_default();
-        let mut lines: Vec<String> = old.lines().filter(|l| !l.starts_with(&format!("{key}="))).map(str::to_owned).collect();
+        let mut lines: Vec<String> = old
+            .lines()
+            .filter(|l| !l.starts_with(&format!("{key}=")))
+            .map(str::to_owned)
+            .collect();
         lines.push(format!("{key}={value}"));
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -923,18 +1099,31 @@ impl qobject::Facteur {
     }
 
     pub fn create_folder(self: Pin<&mut Self>, account: &QString, name: &QString) {
-        self.folder_call("imap.createFolder", json!({"name": name.to_string()}), account);
+        self.folder_call(
+            "imap.createFolder",
+            json!({"name": name.to_string()}),
+            account,
+        );
     }
 
     pub fn rename_folder(self: Pin<&mut Self>, account: &QString, id: &QString, name: &QString) {
-        self.folder_call("imap.renameFolder", json!({"id": id.to_string(), "name": name.to_string()}), account);
+        self.folder_call(
+            "imap.renameFolder",
+            json!({"id": id.to_string(), "name": name.to_string()}),
+            account,
+        );
     }
 
     pub fn delete_folder(self: Pin<&mut Self>, account: &QString, id: &QString) {
         self.folder_call("imap.deleteFolder", json!({"id": id.to_string()}), account);
     }
 
-    fn folder_call(self: Pin<&mut Self>, method: &'static str, mut params: Value, account: &QString) {
+    fn folder_call(
+        self: Pin<&mut Self>,
+        method: &'static str,
+        mut params: Value,
+        account: &QString,
+    ) {
         let account = account.to_string();
         params["accountId"] = json!(account);
         let qt = self.qt_thread();
@@ -944,7 +1133,8 @@ impl qobject::Facteur {
                 Ok(v) => v.to_string(),
                 Err(e) => error_json(e),
             };
-            let _ = qt.queue(move |f| f.label_changed(&QString::from(&account), &QString::from(&out)));
+            let _ =
+                qt.queue(move |f| f.label_changed(&QString::from(&account), &QString::from(&out)));
         });
     }
 
@@ -1062,7 +1252,10 @@ impl qobject::Facteur {
 
     pub fn account_details(&self, id: &QString) -> QString {
         let (runtime, session) = engine();
-        let out = match runtime.block_on(fili_mail::account::setup::account_details(session, &id.to_string())) {
+        let out = match runtime.block_on(fili_mail::account::setup::account_details(
+            session,
+            &id.to_string(),
+        )) {
             Ok(v) => v.to_string(),
             Err(e) => error_json(e),
         };
@@ -1083,8 +1276,21 @@ impl qobject::Facteur {
         });
     }
 
-    pub fn update_label(self: Pin<&mut Self>, account: &QString, id: &QString, name: &QString, background: &QString, text: &QString) {
-        let (account, id, name, background, text) = (account.to_string(), id.to_string(), name.to_string(), background.to_string(), text.to_string());
+    pub fn update_label(
+        self: Pin<&mut Self>,
+        account: &QString,
+        id: &QString,
+        name: &QString,
+        background: &QString,
+        text: &QString,
+    ) {
+        let (account, id, name, background, text) = (
+            account.to_string(),
+            id.to_string(),
+            name.to_string(),
+            background.to_string(),
+            text.to_string(),
+        );
         let qt = self.qt_thread();
         let (runtime, session) = engine();
         runtime.spawn(async move {
@@ -1096,7 +1302,8 @@ impl qobject::Facteur {
                 Ok(v) => v.to_string(),
                 Err(e) => error_json(e),
             };
-            let _ = qt.queue(move |f| f.label_changed(&QString::from(&account), &QString::from(&out)));
+            let _ =
+                qt.queue(move |f| f.label_changed(&QString::from(&account), &QString::from(&out)));
         });
     }
 
@@ -1105,11 +1312,18 @@ impl qobject::Facteur {
         let qt = self.qt_thread();
         let (runtime, session) = engine();
         runtime.spawn(async move {
-            let out = match session.dispatch("gmail.deleteLabel", &json!({"accountId": account, "id": id})).await {
+            let out = match session
+                .dispatch(
+                    "gmail.deleteLabel",
+                    &json!({"accountId": account, "id": id}),
+                )
+                .await
+            {
                 Ok(v) => v.to_string(),
                 Err(e) => error_json(e),
             };
-            let _ = qt.queue(move |f| f.label_changed(&QString::from(&account), &QString::from(&out)));
+            let _ =
+                qt.queue(move |f| f.label_changed(&QString::from(&account), &QString::from(&out)));
         });
     }
 
@@ -1126,8 +1340,17 @@ impl qobject::Facteur {
         });
     }
 
-    pub fn act_sender(self: Pin<&mut Self>, account: &QString, operation: &QString, email: &QString) {
-        let (account, operation, email) = (account.to_string(), operation.to_string(), email.to_string());
+    pub fn act_sender(
+        self: Pin<&mut Self>,
+        account: &QString,
+        operation: &QString,
+        email: &QString,
+    ) {
+        let (account, operation, email) = (
+            account.to_string(),
+            operation.to_string(),
+            email.to_string(),
+        );
         let qt = self.qt_thread();
         let (runtime, session) = engine();
         runtime.spawn(async move {
@@ -1136,7 +1359,12 @@ impl qobject::Facteur {
                 Err(e) => error_json(e),
             };
             let _ = qt.queue(move |f| {
-                f.bulk_acted(&QString::from(&account), &QString::from(&operation), &QString::from(&email), &QString::from(&out))
+                f.bulk_acted(
+                    &QString::from(&account),
+                    &QString::from(&operation),
+                    &QString::from(&email),
+                    &QString::from(&out),
+                )
             });
         });
     }
@@ -1151,7 +1379,12 @@ impl qobject::Facteur {
                 Err(e) => error_json(e),
             };
             let _ = qt.queue(move |f| {
-                f.bulk_acted(&QString::from(&account), &QString::from("read"), &QString::from(&mailbox), &QString::from(&out))
+                f.bulk_acted(
+                    &QString::from(&account),
+                    &QString::from("read"),
+                    &QString::from(&mailbox),
+                    &QString::from(&out),
+                )
             });
         });
     }
@@ -1188,41 +1421,72 @@ impl qobject::Facteur {
             // Batch after batch (each call has its own time budget); what is already deleted stays deleted if one fails
             let mut total: u64 = 0;
             let out = loop {
-                match session.dispatch("imap.emptyTrash", &json!({"accountId": account})).await {
+                match session
+                    .dispatch("imap.emptyTrash", &json!({"accountId": account}))
+                    .await
+                {
                     Ok(v) => {
-                        let (deleted, remaining) = (v["deleted"].as_u64().unwrap_or(0), v["remaining"].as_u64().unwrap_or(0));
+                        let (deleted, remaining) = (
+                            v["deleted"].as_u64().unwrap_or(0),
+                            v["remaining"].as_u64().unwrap_or(0),
+                        );
                         total += deleted;
-                        let (a, t, r) = (account.clone(), i32::try_from(total).unwrap_or(i32::MAX), i32::try_from(remaining).unwrap_or(i32::MAX));
+                        let (a, t, r) = (
+                            account.clone(),
+                            i32::try_from(total).unwrap_or(i32::MAX),
+                            i32::try_from(remaining).unwrap_or(i32::MAX),
+                        );
                         let _ = qt.queue(move |f| f.trash_progress(&QString::from(&a), t, r));
                         // No progress with messages left: stop rather than loop
                         if remaining == 0 || deleted == 0 {
-                            break if remaining > 0 { error_json("imap_command_failed") } else { json!({"count": total}).to_string() };
+                            break if remaining > 0 {
+                                error_json("imap_command_failed")
+                            } else {
+                                json!({"count": total}).to_string()
+                            };
                         }
                     }
                     Err(e) => break error_json(e),
                 }
             };
             let _ = qt.queue(move |f| {
-                f.bulk_acted(&QString::from(&account), &QString::from("empty-trash"), &QString::from(""), &QString::from(&out))
+                f.bulk_acted(
+                    &QString::from(&account),
+                    &QString::from("empty-trash"),
+                    &QString::from(""),
+                    &QString::from(&out),
+                )
             });
         });
     }
 
     pub fn cached_list(&self, account: &QString, mailbox: &QString) -> QString {
-        let text = list_cache_file(&account.to_string(), &mailbox.to_string()).and_then(|p| std::fs::read_to_string(p).ok());
+        let text = list_cache_file(&account.to_string(), &mailbox.to_string())
+            .and_then(|p| std::fs::read_to_string(p).ok());
         QString::from(text.unwrap_or_default())
     }
 
     pub fn save_draft(&self, key: &QString, json: &QString) {
-        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
         use std::io::Write;
-        let Some(file) = draft_file(&key.to_string()) else { return };
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        let Some(file) = draft_file(&key.to_string()) else {
+            return;
+        };
         if let Some(dir) = file.parent() {
-            let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir);
+            let _ = std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir);
         }
         // Written aside then renamed: a crash never leaves half a draft
         let tmp = file.with_extension("tmp");
-        if let Ok(mut out) = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp) {
+        if let Ok(mut out) = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)
+        {
             if out.write_all(json.to_string().as_bytes()).is_ok() {
                 let _ = std::fs::rename(&tmp, &file);
             }
@@ -1259,14 +1523,25 @@ impl qobject::Facteur {
             // estimate is only a rough figure (201 for 1 unread message). Elsewhere one message is enough: the answer
             // carries the number of unread ones.
             let count = if !account.contains(':') {
-                match session.dispatch("gmail.labelCounts", &json!({"accountId": account, "id": "INBOX"})).await {
-                    Ok(v) => v["unread"].as_u64().map_or(-1, |n| n.min(i32::MAX as u64) as i32),
+                match session
+                    .dispatch(
+                        "gmail.labelCounts",
+                        &json!({"accountId": account, "id": "INBOX"}),
+                    )
+                    .await
+                {
+                    Ok(v) => v["unread"]
+                        .as_u64()
+                        .map_or(-1, |n| n.min(i32::MAX as u64) as i32),
                     Err(_) => -1,
                 }
             } else {
-                let params = json!({"account": account, "mailbox": "unread", "query": "", "limit": 1});
+                let params =
+                    json!({"account": account, "mailbox": "unread", "query": "", "limit": 1});
                 match session.dispatch("mail.list", &params).await {
-                    Ok(v) => v["estimate"].as_u64().map_or(-1, |n| n.min(i32::MAX as u64) as i32),
+                    Ok(v) => v["estimate"]
+                        .as_u64()
+                        .map_or(-1, |n| n.min(i32::MAX as u64) as i32),
                     Err(_) => -1,
                 }
             };
@@ -1285,16 +1560,38 @@ impl qobject::Facteur {
                 "primary" => "CATEGORY_PERSONAL".to_owned(),
                 other => format!("CATEGORY_{}", other.to_uppercase()),
             };
-            let count = match session.dispatch("gmail.labelCounts", &json!({"accountId": account, "id": label})).await {
-                Ok(v) => v["unread"].as_u64().map_or(-1, |n| n.min(i32::MAX as u64) as i32),
+            let count = match session
+                .dispatch(
+                    "gmail.labelCounts",
+                    &json!({"accountId": account, "id": label}),
+                )
+                .await
+            {
+                Ok(v) => v["unread"]
+                    .as_u64()
+                    .map_or(-1, |n| n.min(i32::MAX as u64) as i32),
                 Err(_) => -1,
             };
-            let _ = qt.queue(move |f| f.category_counted(&QString::from(&account), &QString::from(&category), count));
+            let _ = qt.queue(move |f| {
+                f.category_counted(&QString::from(&account), &QString::from(&category), count)
+            });
         });
     }
 
-    pub fn list(self: Pin<&mut Self>, account: &QString, mailbox: &QString, query: &QString, token: &QString, generation: i32) {
-        let (account, mailbox, query, token) = (account.to_string(), mailbox.to_string(), query.to_string(), token.to_string());
+    pub fn list(
+        self: Pin<&mut Self>,
+        account: &QString,
+        mailbox: &QString,
+        query: &QString,
+        token: &QString,
+        generation: i32,
+    ) {
+        let (account, mailbox, query, token) = (
+            account.to_string(),
+            mailbox.to_string(),
+            query.to_string(),
+            token.to_string(),
+        );
         let qt = self.qt_thread();
         let (runtime, session) = engine();
         runtime.spawn(async move {
@@ -1362,12 +1659,25 @@ impl qobject::Facteur {
         });
     }
 
-    pub fn save_attachment(self: Pin<&mut Self>, account: &QString, id: &QString, attachment: &QString, filename: &QString) {
-        let (account, id, attachment, filename) = (account.to_string(), id.to_string(), attachment.to_string(), filename.to_string());
+    pub fn save_attachment(
+        self: Pin<&mut Self>,
+        account: &QString,
+        id: &QString,
+        attachment: &QString,
+        filename: &QString,
+    ) {
+        let (account, id, attachment, filename) = (
+            account.to_string(),
+            id.to_string(),
+            attachment.to_string(),
+            filename.to_string(),
+        );
         let qt = self.qt_thread();
         let (runtime, session) = engine();
         runtime.spawn(async move {
-            let out = match store_attachment(session, &account, &id, &attachment, &filename, false).await {
+            let out = match store_attachment(session, &account, &id, &attachment, &filename, false)
+                .await
+            {
                 Ok(v) => v.to_string(),
                 Err(e) => error_json(e),
             };
@@ -1375,12 +1685,25 @@ impl qobject::Facteur {
         });
     }
 
-    pub fn open_attachment(self: Pin<&mut Self>, account: &QString, id: &QString, attachment: &QString, filename: &QString) {
-        let (account, id, attachment, filename) = (account.to_string(), id.to_string(), attachment.to_string(), filename.to_string());
+    pub fn open_attachment(
+        self: Pin<&mut Self>,
+        account: &QString,
+        id: &QString,
+        attachment: &QString,
+        filename: &QString,
+    ) {
+        let (account, id, attachment, filename) = (
+            account.to_string(),
+            id.to_string(),
+            attachment.to_string(),
+            filename.to_string(),
+        );
         let qt = self.qt_thread();
         let (runtime, session) = engine();
         runtime.spawn(async move {
-            let out = match store_attachment(session, &account, &id, &attachment, &filename, true).await {
+            let out = match store_attachment(session, &account, &id, &attachment, &filename, true)
+                .await
+            {
                 Ok(v) => {
                     let path = v["path"].as_str().unwrap_or("").to_owned();
                     match std::process::Command::new("xdg-open")
@@ -1407,14 +1730,27 @@ impl qobject::Facteur {
         let (runtime, session) = engine();
         runtime.spawn(async move {
             let args: Result<Vec<String>, &'static str> = match event["kind"].as_str() {
-                Some("invite") => write_invitation(event["ics"].as_str().unwrap_or("")).map(|p| vec![p]),
+                Some("invite") => {
+                    write_invitation(event["ics"].as_str().unwrap_or("")).map(|p| vec![p])
+                }
                 Some("file") => {
-                    let (attachment, filename) = (event["attachmentId"].as_str().unwrap_or(""), event["filename"].as_str().unwrap_or("invite.ics"));
+                    let (attachment, filename) = (
+                        event["attachmentId"].as_str().unwrap_or(""),
+                        event["filename"].as_str().unwrap_or("invite.ics"),
+                    );
                     store_attachment(session, &account, &id, attachment, filename, true)
                         .await
-                        .and_then(|v| v["path"].as_str().map(|p| vec![p.to_owned()]).ok_or("attachment_unavailable"))
+                        .and_then(|v| {
+                            v["path"]
+                                .as_str()
+                                .map(|p| vec![p.to_owned()])
+                                .ok_or("attachment_unavailable")
+                        })
                 }
-                Some("meeting") => Ok(vec!["--new".into(), fili_mail::message::event::proposal(&event)]),
+                Some("meeting") => Ok(vec![
+                    "--new".into(),
+                    fili_mail::message::event::proposal(&event),
+                ]),
                 _ => Err("invalid_params"),
             };
             let out = match args.and_then(|args| launch_agenda(&args)) {
@@ -1425,7 +1761,12 @@ impl qobject::Facteur {
         });
     }
 
-    pub fn save_all_attachments(self: Pin<&mut Self>, account: &QString, id: &QString, list: &QString) {
+    pub fn save_all_attachments(
+        self: Pin<&mut Self>,
+        account: &QString,
+        id: &QString,
+        list: &QString,
+    ) {
         let (account, id, list) = (account.to_string(), id.to_string(), list.to_string());
         let qt = self.qt_thread();
         let (runtime, session) = engine();
@@ -1435,11 +1776,17 @@ impl qobject::Facteur {
             let mut folder = String::new();
             let mut failure = None;
             for item in &items {
-                let (attachment, filename) = (item["attachmentId"].as_str().unwrap_or(""), item["filename"].as_str().unwrap_or("attachment"));
+                let (attachment, filename) = (
+                    item["attachmentId"].as_str().unwrap_or(""),
+                    item["filename"].as_str().unwrap_or("attachment"),
+                );
                 match store_attachment(session, &account, &id, attachment, filename, false).await {
                     Ok(v) => {
                         saved += 1;
-                        if let Some(dir) = v["path"].as_str().and_then(|p| std::path::Path::new(p).parent()) {
+                        if let Some(dir) = v["path"]
+                            .as_str()
+                            .and_then(|p| std::path::Path::new(p).parent())
+                        {
                             folder = dir.display().to_string();
                         }
                     }
@@ -1478,7 +1825,9 @@ impl qobject::Facteur {
     pub fn about_logo(&self) -> QString {
         let home = env::var("HOME").unwrap_or_default();
         let shade = if self.light { "blanc" } else { "ardoise" };
-        QString::from(&format!("file://{home}/.local/share/filigrane/filigrane-mono-{shade}.svg"))
+        QString::from(&format!(
+            "file://{home}/.local/share/filigrane/filigrane-mono-{shade}.svg"
+        ))
     }
 
     pub fn send(self: Pin<&mut Self>, key: &QString, account: &QString, fields: &QString) {
@@ -1506,7 +1855,10 @@ impl qobject::Facteur {
     }
 
     pub fn undo_send(self: Pin<&mut Self>, key: &QString, account: &QString, send_id: &QString) {
-        let (key, params) = (key.to_string(), json!({"accountId": account.to_string(), "sendId": send_id.to_string()}));
+        let (key, params) = (
+            key.to_string(),
+            json!({"accountId": account.to_string(), "sendId": send_id.to_string()}),
+        );
         let qt = self.qt_thread();
         let (runtime, session) = engine();
         runtime.spawn(async move {
@@ -1530,7 +1882,14 @@ impl qobject::Facteur {
 }
 
 /// Fetch one attachment (Gmail: by its attachment id) and write it in Downloads under a name that never overwrites.
-async fn store_attachment(session: &Session, account: &str, id: &str, attachment: &str, filename: &str, open: bool) -> Result<Value, &'static str> {
+async fn store_attachment(
+    session: &Session,
+    account: &str,
+    id: &str,
+    attachment: &str,
+    filename: &str,
+    open: bool,
+) -> Result<Value, &'static str> {
     if attachment.is_empty() {
         return Err("attachment_unavailable");
     }
@@ -1542,11 +1901,17 @@ async fn store_attachment(session: &Session, account: &str, id: &str, attachment
         _ => "gmail.attachment",
     };
     let answer = session
-        .dispatch(method, &json!({"accountId": account, "messageId": id, "attachmentId": attachment}))
+        .dispatch(
+            method,
+            &json!({"accountId": account, "messageId": id, "attachmentId": attachment}),
+        )
         .await?;
     let data = answer["data"].as_str().ok_or("attachment_data_invalid")?;
     session
-        .dispatch("attachment.store", &json!({"filename": filename, "data": data, "open": open}))
+        .dispatch(
+            "attachment.store",
+            &json!({"filename": filename, "data": data, "open": open}),
+        )
         .await
 }
 
@@ -1559,14 +1924,28 @@ fn write_invitation(ics: &str) -> Result<String, &'static str> {
     if !ics.contains("BEGIN:VEVENT") {
         return Err("invalid_params");
     }
-    let base = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute()).ok_or("attachment_open_failed")?;
+    let base = env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .ok_or("attachment_open_failed")?;
     let dir = base.join("fili-mail/invites");
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|_| "attachment_open_failed")?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|_| "attachment_open_failed")?;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     ics.hash(&mut h);
     let path = dir.join(format!("{:016x}.ics", h.finish()));
-    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path).map_err(|_| "attachment_open_failed")?;
-    file.write_all(ics.as_bytes()).map_err(|_| "attachment_open_failed")?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|_| "attachment_open_failed")?;
+    file.write_all(ics.as_bytes())
+        .map_err(|_| "attachment_open_failed")?;
     Ok(path.display().to_string())
 }
 
@@ -1588,27 +1967,66 @@ fn launch_agenda(args: &[String]) -> Result<(), &'static str> {
 
 /// Where the first page of a mailbox is kept between runs (private: subjects and senders).
 fn list_cache_file(account: &str, mailbox: &str) -> Option<PathBuf> {
-    let base = env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
-    let safe = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>();
-    Some(base.join("fili-mail/lists").join(format!("{}__{}.json", safe(account), safe(mailbox))))
+    let base = env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
+    let safe = |s: &str| {
+        s.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect::<String>()
+    };
+    Some(
+        base.join("fili-mail/lists")
+            .join(format!("{}__{}.json", safe(account), safe(mailbox))),
+    )
 }
 
 /// Where a draft being written is kept (private: it holds recipients and text).
 fn draft_file(key: &str) -> Option<PathBuf> {
-    let base = env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
-    let safe: String = key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    let base = env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
+    let safe: String = key
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     Some(base.join("fili-mail/drafts").join(format!("{safe}.json")))
 }
 
 fn store_list_cache(account: &str, mailbox: &str, answer: &Value) {
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     use std::io::Write;
-    let Some(file) = list_cache_file(account, mailbox) else { return };
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let Some(file) = list_cache_file(account, mailbox) else {
+        return;
+    };
     if let Some(dir) = file.parent() {
-        let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir);
+        let _ = std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir);
     }
     let page = json!({"messages": answer["messages"], "estimate": answer["estimate"]});
-    if let Ok(mut out) = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&file) {
+    if let Ok(mut out) = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&file)
+    {
         let _ = out.write_all(page.to_string().as_bytes());
     }
 }
@@ -1627,14 +2045,21 @@ fn address_list(text: &str) -> Vec<String> {
 fn attachments_with_size(list: &Value) -> Vec<Value> {
     let mut out = list.as_array().cloned().unwrap_or_default();
     for item in &mut out {
-        let size = item["path"].as_str().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
+        let size = item["path"]
+            .as_str()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map_or(0, |m| m.len());
         item["size"] = json!(size);
     }
     out
 }
 
 /// Hand a message to the outbox: it leaves after the undo delay (`outbox::set_send_delay`).
-async fn queue_message(session: &Session, account: &str, fields: &str) -> Result<Value, &'static str> {
+async fn queue_message(
+    session: &Session,
+    account: &str,
+    fields: &str,
+) -> Result<Value, &'static str> {
     let fields: Value = serde_json::from_str(fields).map_err(|_| "invalid_params")?;
     let text = |name: &str| fields[name].as_str().unwrap_or("").to_owned();
     let params = json!({
@@ -1655,15 +2080,30 @@ async fn queue_message(session: &Session, account: &str, fields: &str) -> Result
 
 fn host_is_local(url: &reqwest::Url) -> bool {
     use std::net::IpAddr;
-    let Some(host) = url.host_str() else { return true };
-    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    let Some(host) = url.host_str() else {
+        return true;
+    };
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
     match host.parse::<IpAddr>() {
-        Ok(IpAddr::V4(ip)) => ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified(),
+        Ok(IpAddr::V4(ip)) => {
+            ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified()
+        }
         Ok(IpAddr::V6(ip)) => {
             let first = ip.segments()[0];
-            ip.is_loopback() || ip.is_unspecified() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || first & 0xfe00 == 0xfc00
+                || first & 0xffc0 == 0xfe80
         }
-        Err(_) => host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal"),
+        Err(_) => {
+            host == "localhost"
+                || host.ends_with(".localhost")
+                || host.ends_with(".local")
+                || host.ends_with(".internal")
+        }
     }
 }
 
@@ -1692,7 +2132,9 @@ async fn fetch_pictures(sources: &[String]) -> Value {
     for source in sources.iter().take(24) {
         let (client, source) = (client.clone(), source.clone());
         jobs.spawn(async move {
-            let url = reqwest::Url::parse(&source).ok().filter(|u| matches!(u.scheme(), "http" | "https") && !host_is_local(u))?;
+            let url = reqwest::Url::parse(&source)
+                .ok()
+                .filter(|u| matches!(u.scheme(), "http" | "https") && !host_is_local(u))?;
             let mut response = client.get(url).send().await.ok()?.error_for_status().ok()?;
             let mut bytes = Vec::new();
             while let Some(chunk) = response.chunk().await.ok()? {
@@ -1703,7 +2145,10 @@ async fn fetch_pictures(sources: &[String]) -> Value {
             }
             let (ext, _, _) = describe(&bytes)?;
             let mime = if ext == "jpg" { "jpeg" } else { ext };
-            Some((source, format!("data:image/{mime};base64,{}", STANDARD.encode(&bytes))))
+            Some((
+                source,
+                format!("data:image/{mime};base64,{}", STANDARD.encode(&bytes)),
+            ))
         });
     }
     let mut out = serde_json::Map::new();
@@ -1730,7 +2175,11 @@ fn layout_html(node: &Value) -> String {
                     out.push_str(&text.replace('<', "&lt;").replace('>', "&gt;"))
                 }
             }
-            Some("root") => node["children"].as_array().into_iter().flatten().for_each(|c| write(c, false, out)),
+            Some("root") => node["children"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .for_each(|c| write(c, false, out)),
             Some("element") => {
                 let name = node["name"].as_str().unwrap_or("span");
                 if !name.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -1739,10 +2188,17 @@ fn layout_html(node: &Value) -> String {
                 out.push('<');
                 out.push_str(name);
                 for attr in node["attrs"].as_array().into_iter().flatten() {
-                    let (Some(key), Some(value)) = (attr["name"].as_str(), attr["value"].as_str()) else { continue };
+                    let (Some(key), Some(value)) = (attr["name"].as_str(), attr["value"].as_str())
+                    else {
+                        continue;
+                    };
                     if key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
                         // Attributes keep their entities, except the link target, which the engine decoded once
-                        let value = if key == "href" { value.replace('&', "&amp;") } else { value.to_owned() };
+                        let value = if key == "href" {
+                            value.replace('&', "&amp;")
+                        } else {
+                            value.to_owned()
+                        };
                         out.push_str(&format!(" {key}=\"{}\"", value.replace('"', "&quot;")));
                     }
                 }
@@ -1751,7 +2207,11 @@ fn layout_html(node: &Value) -> String {
                     return;
                 }
                 let sheet = name == "style";
-                node["children"].as_array().into_iter().flatten().for_each(|c| write(c, sheet, out));
+                node["children"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .for_each(|c| write(c, sheet, out));
                 out.push_str(&format!("</{name}>"));
             }
             _ => {}
@@ -1769,7 +2229,12 @@ fn layout_html(node: &Value) -> String {
 async fn locate(session: &Session, link: &str, current: &str) -> Result<Value, &'static str> {
     let message = fili_mail::message_link::parse(link).ok_or("message_link_invalid")?;
     let listed = session.dispatch("accounts.list", &json!({})).await?;
-    let mut accounts: Vec<&str> = listed["accounts"].as_array().into_iter().flatten().filter_map(|a| a["id"].as_str()).collect();
+    let mut accounts: Vec<&str> = listed["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a["id"].as_str())
+        .collect();
     accounts.sort_by_key(|id| *id != current);
     let mut failed = None;
     for account in accounts {
@@ -1782,7 +2247,12 @@ async fn locate(session: &Session, link: &str, current: &str) -> Result<Value, &
     Err(failed.unwrap_or("message_not_found"))
 }
 
-async fn read_message(session: &Session, account: &str, id: &str, load: bool) -> Result<Value, &'static str> {
+async fn read_message(
+    session: &Session,
+    account: &str,
+    id: &str,
+    load: bool,
+) -> Result<Value, &'static str> {
     // Layout mode: the sanitized HTML stays whole (tables, style sheets) for HtmlView (litehtml)
     let mut params = json!({"account": account, "id": id, "layout": true});
     let mut value = session.dispatch("mail.read", &params).await?;
@@ -1802,9 +2272,11 @@ async fn read_message(session: &Session, account: &str, id: &str, load: bool) ->
     let message = &mut value["message"];
     if message["nativeContent"]["body"]["source"] == "html" {
         message["html"] = json!(layout_html(&message["nativeRender"]["document"]));
-        let rich = fili_mail::message::rich::rich_text(&message["nativeRender"], &message["links"], &|uri| {
-            fili_mail::message::picture::store_data_uri(uri)
-        });
+        let rich = fili_mail::message::rich::rich_text(
+            &message["nativeRender"],
+            &message["links"],
+            &|uri| fili_mail::message::picture::store_data_uri(uri),
+        );
         message["rich"] = json!(rich);
     }
     message["remoteImages"] = json!(pending);

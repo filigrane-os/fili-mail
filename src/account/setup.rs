@@ -162,10 +162,16 @@ pub async fn google_poll(session: &Session, id: &str) -> Result<Option<Value>, &
 pub async fn account_details(session: &Session, id: &str) -> Result<Value, &'static str> {
     let read = session.dispatch("accounts.read", &json!({})).await?;
     let (_, entry) = find_entry(&read["registry"], session, id).await?;
-    Ok(json!({"id":id,"provider":entry["provider"],"email":entry["email"],"label":entry["label"],"imap":entry["imap"]}))
+    Ok(
+        json!({"id":id,"provider":entry["provider"],"email":entry["email"],"label":entry["label"],"imap":entry["imap"]}),
+    )
 }
 
-async fn find_entry(registry: &Value, session: &Session, id: &str) -> Result<(usize, Value), &'static str> {
+async fn find_entry(
+    registry: &Value,
+    session: &Session,
+    id: &str,
+) -> Result<(usize, Value), &'static str> {
     let summary = session.dispatch("accounts.list", &json!({})).await?;
     let provider = summary["accounts"]
         .as_array()
@@ -173,7 +179,10 @@ async fn find_entry(registry: &Value, session: &Session, id: &str) -> Result<(us
         .and_then(|a| a["provider"].as_str())
         .ok_or("mail_account_unknown")?
         .to_owned();
-    let email = id.strip_prefix(&format!("{provider}:")).unwrap_or(id).to_owned();
+    let email = id
+        .strip_prefix(&format!("{provider}:"))
+        .unwrap_or(id)
+        .to_owned();
     registry["accounts"]
         .as_array()
         .ok_or("accounts_invalid")?
@@ -188,7 +197,11 @@ async fn find_entry(registry: &Value, session: &Session, id: &str) -> Result<(us
 }
 
 /// Change an account: its name (any provider) and, for IMAP, servers, ports, user name and (when given) password.
-pub async fn update_account(session: &Session, id: &str, patch: &Value) -> Result<Value, &'static str> {
+pub async fn update_account(
+    session: &Session,
+    id: &str,
+    patch: &Value,
+) -> Result<Value, &'static str> {
     let read = session.dispatch("accounts.read", &json!({})).await?;
     let mut registry = read["registry"].clone();
     let (at, mut entry) = find_entry(&registry, session, id).await?;
@@ -202,7 +215,11 @@ pub async fn update_account(session: &Session, id: &str, patch: &Value) -> Resul
             }
         }
         for key in ["imapPort", "smtpPort"] {
-            if let Some(p) = patch[key].as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0) {
+            if let Some(p) = patch[key]
+                .as_u64()
+                .and_then(|p| u16::try_from(p).ok())
+                .filter(|p| *p > 0)
+            {
                 entry["imap"][key] = json!(p);
             }
         }
@@ -210,11 +227,17 @@ pub async fn update_account(session: &Session, id: &str, patch: &Value) -> Resul
     registry["accounts"][at] = entry;
     if let Some(secret) = patch["password"].as_str().filter(|s| !s.is_empty()) {
         session
-            .dispatch("credentials.put", &json!({"kind":"imap-password","accountId":id,"secret":secret}))
+            .dispatch(
+                "credentials.put",
+                &json!({"kind":"imap-password","accountId":id,"secret":secret}),
+            )
             .await?;
     }
     session
-        .dispatch("accounts.save", &json!({"registry":registry,"revision":read["revision"]}))
+        .dispatch(
+            "accounts.save",
+            &json!({"registry":registry,"revision":read["revision"]}),
+        )
         .await?;
     Ok(json!({"updated":id}))
 }

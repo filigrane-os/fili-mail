@@ -83,6 +83,10 @@ impl Session {
         if matches!(method, "system.info" | "system.quit" | "providers.list") {
             return dispatch(method, params);
         }
+        #[cfg(unix)]
+        if method.starts_with("filters.") {
+            return crate::filters::call(self, method, params).await;
+        }
         if method.starts_with("credentials.") {
             return crate::credentials::rpc::call(method, params).await;
         }

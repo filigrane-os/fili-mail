@@ -13,11 +13,47 @@ const DEADLINE: Duration = Duration::from_secs(12);
 
 /// Addresses at these domains belong to a person, not to the organization whose site this is
 const WEBMAIL: &[&str] = &[
-    "gmail.com", "googlemail.com", "yahoo.com", "yahoo.fr", "ymail.com", "outlook.com", "outlook.fr", "hotmail.com",
-    "hotmail.fr", "live.com", "live.fr", "msn.com", "icloud.com", "me.com", "mac.com", "aol.com", "free.fr", "orange.fr",
-    "wanadoo.fr", "sfr.fr", "laposte.net", "bbox.fr", "neuf.fr", "gmx.com", "gmx.fr", "gmx.de", "web.de", "mail.com",
-    "protonmail.com", "proton.me", "pm.me", "tutanota.com", "tuta.io", "fastmail.com", "zoho.com", "yandex.com", "qq.com",
-    "163.com", "passmail.net", "duck.com", "hey.com",
+    "gmail.com",
+    "googlemail.com",
+    "yahoo.com",
+    "yahoo.fr",
+    "ymail.com",
+    "outlook.com",
+    "outlook.fr",
+    "hotmail.com",
+    "hotmail.fr",
+    "live.com",
+    "live.fr",
+    "msn.com",
+    "icloud.com",
+    "me.com",
+    "mac.com",
+    "aol.com",
+    "free.fr",
+    "orange.fr",
+    "wanadoo.fr",
+    "sfr.fr",
+    "laposte.net",
+    "bbox.fr",
+    "neuf.fr",
+    "gmx.com",
+    "gmx.fr",
+    "gmx.de",
+    "web.de",
+    "mail.com",
+    "protonmail.com",
+    "proton.me",
+    "pm.me",
+    "tutanota.com",
+    "tuta.io",
+    "fastmail.com",
+    "zoho.com",
+    "yandex.com",
+    "qq.com",
+    "163.com",
+    "passmail.net",
+    "duck.com",
+    "hey.com",
 ];
 
 pub fn webmail(domain: &str) -> bool {
@@ -28,23 +64,39 @@ pub fn webmail(domain: &str) -> bool {
 pub fn valid(domain: &str) -> bool {
     domain.len() <= 253
         && domain.split('.').count() >= 2
-        && domain.split('.').all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-'))
-        && domain.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
-        && !domain.rsplit('.').next().is_some_and(|tld| tld.bytes().all(|b| b.is_ascii_digit()))
+        && domain
+            .split('.')
+            .all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-'))
+        && domain
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+        && !domain
+            .rsplit('.')
+            .next()
+            .is_some_and(|tld| tld.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The domains to ask, from the one of the address up to its parent (`news.example.com` then `example.com`)
 fn candidates(domain: &str) -> Vec<String> {
     let labels: Vec<&str> = domain.split('.').collect();
-    (0..labels.len().saturating_sub(1)).take(3).map(|i| labels[i..].join(".")).collect()
+    (0..labels.len().saturating_sub(1))
+        .take(3)
+        .map(|i| labels[i..].join("."))
+        .collect()
 }
 
 fn dir() -> Result<PathBuf, &'static str> {
-    Ok(crate::platform::dirs::AppDirs::discover()?.cache.join("fili-mail").join("favicons"))
+    Ok(crate::platform::dirs::AppDirs::discover()?
+        .cache
+        .join("fili-mail")
+        .join("favicons"))
 }
 
 fn age(p: &Path) -> Option<Duration> {
-    std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok())
+    std::fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
 }
 
 /// The kind of picture a body is, as a file extension
@@ -96,14 +148,21 @@ pub async fn get(domain: &str) -> Result<PathBuf, &'static str> {
     let found = tokio::time::timeout(DEADLINE, async {
         // Redirections are never followed: an address of the site that most often is the redirection (`example.com` ->
         // `www.example.com`) is tried too
-        let hosts: Vec<String> = candidates(&domain).into_iter().flat_map(|d| [d.clone(), format!("www.{d}")]).collect();
+        let hosts: Vec<String> = candidates(&domain)
+            .into_iter()
+            .flat_map(|d| [d.clone(), format!("www.{d}")])
+            .collect();
         for host in hosts {
             let d = host.strip_prefix("www.").unwrap_or(&host).to_string();
             if webmail(&d) {
                 continue;
             }
             for path in ["apple-touch-icon.png", "favicon.ico"] {
-                let Ok(r) = crate::public_http::fetch(&format!("https://{host}/{path}"), MAX_ICON).await else { continue };
+                let Ok(r) =
+                    crate::public_http::fetch(&format!("https://{host}/{path}"), MAX_ICON).await
+                else {
+                    continue;
+                };
                 if (200..300).contains(&r.status)
                     && let Some(ext) = kind(&r.body)
                     && r.body.len() >= 100
@@ -134,7 +193,16 @@ mod tests {
     #[test]
     fn domains_worth_asking() {
         assert!(valid("news.example.com"));
-        for bad in ["localhost", "127.0.0.1", "a..b", "-a.com", "Example.com", "a b.com", "x@y.com", ""] {
+        for bad in [
+            "localhost",
+            "127.0.0.1",
+            "a..b",
+            "-a.com",
+            "Example.com",
+            "a b.com",
+            "x@y.com",
+            "",
+        ] {
             assert!(!valid(bad), "{bad}");
         }
         assert!(webmail("gmail.com") && !webmail("example.com"));
@@ -142,14 +210,22 @@ mod tests {
 
     #[test]
     fn the_site_then_its_parents() {
-        assert_eq!(candidates("news.mail.example.com"), vec!["news.mail.example.com", "mail.example.com", "example.com"]);
+        assert_eq!(
+            candidates("news.mail.example.com"),
+            vec!["news.mail.example.com", "mail.example.com", "example.com"]
+        );
         assert_eq!(candidates("example.com"), vec!["example.com"]);
     }
 
     #[test]
     fn pictures_are_told_by_their_first_bytes() {
         assert_eq!(kind(b"\x89PNG\r\n\x1a\nxxxx"), Some("png"));
-        assert_eq!(kind(&[0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0, 40, 0, 0, 0, 22, 0, 0, 0, 1]), Some("ico"));
+        assert_eq!(
+            kind(&[
+                0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0, 40, 0, 0, 0, 22, 0, 0, 0, 1
+            ]),
+            Some("ico")
+        );
         assert_eq!(kind(b"<html>"), None);
     }
 }

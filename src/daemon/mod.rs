@@ -4,6 +4,7 @@
 //! server offers it, polling otherwise) feed `mail.updated` events; each change is turned into
 //! desktop notifications and into `unread.json`, which the fili-bar module reads.
 mod detect;
+mod filtering;
 mod notify;
 mod state;
 
@@ -44,7 +45,12 @@ pub fn run() -> i32 {
     };
     // Its own log file (the window has another); after the lock, so that a second daemon leaves the first one's log alone.
     // No account address ever goes in it: the log is read in the Debug panel and may leave in an incident.
-    crate::logs::init("fili-mail-daemon", "filigrane-os/fili-mail", env!("CARGO_PKG_VERSION"), crate::window_parts::incidents_on());
+    crate::logs::init(
+        "fili-mail-daemon",
+        "filigrane-os/fili-mail",
+        env!("CARGO_PKG_VERSION"),
+        crate::window_parts::incidents_on(),
+    );
     let Ok(runtime) = crate::backend::runtime() else {
         log::error!("cannot start the runtime");
         return 1;
@@ -128,7 +134,10 @@ async fn exact_unread(session: &Session, account: &str) -> Option<u64> {
         return None;
     }
     let label = session
-        .dispatch("gmail.labelCounts", &json!({"accountId":account,"id":"INBOX"}))
+        .dispatch(
+            "gmail.labelCounts",
+            &json!({"accountId":account,"id":"INBOX"}),
+        )
         .await
         .ok()?;
     label["unread"].as_u64()
@@ -147,6 +156,7 @@ async fn serve() {
     let session = Session::default();
     // Subscribe before the first watch: its immediate check can finish before it returns.
     let mut events = session.mail_events();
+    let new_mail = filtering::start();
     let mut watched: HashMap<String, String> = HashMap::new();
     let mut counts: HashMap<String, Value> = HashMap::new();
     let mut detector = Detector::default();
@@ -188,6 +198,7 @@ async fn serve() {
                 if !changed {
                     continue;
                 }
+                new_mail.notify_one();
                 match unread_messages(&session, &account).await {
                     Ok(unread) => {
                         let email = watched.get(&account).cloned().unwrap_or_default();

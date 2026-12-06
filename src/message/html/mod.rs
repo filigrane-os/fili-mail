@@ -332,7 +332,9 @@ pub fn safe_css(css: &str) -> Option<String> {
     if css.len() > 256 * 1024
         || css.contains('\\')
         || css.contains("</")
-        || ["expression", "behavior", "-moz-binding", "javascript:"].iter().any(|w| lower.contains(w))
+        || ["expression", "behavior", "-moz-binding", "javascript:"]
+            .iter()
+            .any(|w| lower.contains(w))
     {
         return None;
     }
@@ -350,7 +352,12 @@ fn clean(n: &mut Node, images: &mut Images<'_>, colors: bool, layout: bool) {
             continue;
         }
         if layout && c.name == "style" {
-            let css: String = c.children.iter().filter(|t| t.kind == "text").map(|t| t.text.as_str()).collect();
+            let css: String = c
+                .children
+                .iter()
+                .filter(|t| t.kind == "text")
+                .map(|t| t.text.as_str())
+                .collect();
             if let Some(css) = safe_css(&css) {
                 c.attrs.clear();
                 c.children = vec![Node::text(&css)];
@@ -537,7 +544,12 @@ pub fn sanitize(source: &str, options: &Value) -> Result<Value, &'static str> {
     let mut images = Images::new(options);
     // Layout mode (a real HTML/CSS engine draws it): tables, colours, centring and style sheets stay
     let layout = options["layout"] == true;
-    clean(&mut root, &mut images, options["keepColors"] == true || layout, layout);
+    clean(
+        &mut root,
+        &mut images,
+        options["keepColors"] == true || layout,
+        layout,
+    );
     if options["keepTables"] != true && !layout {
         flatten_tables(
             &mut root,

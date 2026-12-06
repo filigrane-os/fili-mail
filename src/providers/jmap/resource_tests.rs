@@ -1,6 +1,5 @@
 use super::*;
 
-
 fn email() -> Value {
     json!({"id":" e1 ","threadId":"thread","receivedAt":"2026-09-11T09:10:11.123Z","size":501,
       "subject":" Hello ","preview":"<3 & >", "from":[{"email":"ada@example.org","name":"Ada, A."},{"email":"雪@example.org","name":"雪"}],

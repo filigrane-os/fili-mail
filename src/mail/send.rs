@@ -169,7 +169,11 @@ fn attachment(input: &super::AttachmentInput, total: &mut usize) -> Result<Value
 pub(crate) fn prepare(request: &SendRequest, aliases: &Value) -> Result<Prepared> {
     header(&request.from)?;
     header(&request.subject)?;
-    if request.body.len() > MAX_BODY || request.body.contains('\0') || request.html.len() > MAX_BODY || request.html.contains('\0') {
+    if request.body.len() > MAX_BODY
+        || request.body.contains('\0')
+        || request.html.len() > MAX_BODY
+        || request.html.contains('\0')
+    {
         return Err("mail_send_invalid_body");
     }
     if request.attachments.len() > MAX_ATTACHMENTS {

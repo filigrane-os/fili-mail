@@ -435,11 +435,25 @@ fn calendar_text(part: &Value, depth: usize) -> Option<String> {
     if depth > 12 {
         return None;
     }
-    let mime = text(&part["mimeType"]).split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-    if mime == "text/calendar" && !text(&part["body"]["data"]).is_empty() && text(&part["body"]["data"]).len() <= 512 * 1024 {
-        return decode_part(part).ok().filter(|t| t.contains("BEGIN:VEVENT"));
+    let mime = text(&part["mimeType"])
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if mime == "text/calendar"
+        && !text(&part["body"]["data"]).is_empty()
+        && text(&part["body"]["data"]).len() <= 512 * 1024
+    {
+        return decode_part(part)
+            .ok()
+            .filter(|t| t.contains("BEGIN:VEVENT"));
     }
-    part["parts"].as_array().into_iter().flatten().find_map(|child| calendar_text(child, depth + 1))
+    part["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|child| calendar_text(child, depth + 1))
 }
 // Be conservative: angle-bracket prose is a legitimate plain alternative.
 // Require nested markup, not merely a document-root name or closing tag in text.
@@ -503,8 +517,16 @@ fn inline_images(part: &Value, depth: usize, out: &mut Vec<(String, String)>) {
         let data = text(&part["body"]["data"]);
         if !id.is_empty() && !data.is_empty() && data.len() <= 8 * 1024 * 1024 {
             use base64::{Engine, engine::general_purpose::STANDARD};
-            let mime = text(&part["mimeType"]).split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-            out.push((id.to_owned(), format!("data:{mime};base64,{}", STANDARD.encode(bytes64(data)))));
+            let mime = text(&part["mimeType"])
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            out.push((
+                id.to_owned(),
+                format!("data:{mime};base64,{}", STANDARD.encode(bytes64(data))),
+            ));
         }
     }
     for child in part["parts"].as_array().into_iter().flatten() {

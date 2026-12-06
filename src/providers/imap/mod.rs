@@ -184,7 +184,10 @@ async fn records(
             {
                 // For the log (a local file): the server's own reason, cut short
                 let reply = text[tag.len() + 1..].trim();
-                log::warn!("IMAP refusal: {}", reply.chars().take(120).collect::<String>());
+                log::warn!(
+                    "IMAP refusal: {}",
+                    reply.chars().take(120).collect::<String>()
+                );
                 return Err(refusal(&text[tag.len() + 1..]));
             }
             visit(&l)?;
@@ -670,6 +673,7 @@ async fn execute(method: &str, p: &Value, sent: &std::sync::atomic::AtomicBool) 
             | "imap.untrash"
             | "imap.emptyTrash"
             | "imap.createFolder"
+            | "imap.copy"
             | "imap.renameFolder"
             | "imap.deleteFolder"
             | "imap.saveDraft"

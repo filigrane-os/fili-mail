@@ -48,6 +48,7 @@ FiliShortcutsCard {
         { title: Facteur.tr("Other"), rows: [
             ["Ctrl+Shift+A", Facteur.tr("Add an account")],
             ["Ctrl+Shift+L", Facteur.tr("New label or folder")],
+            ["Ctrl+Alt+F", Facteur.tr("Filters")],
             ["F1", Facteur.tr("This list")],
             ["Ctrl+Q", Facteur.tr("Quit")]
         ] }

@@ -9,7 +9,12 @@ pub async fn announce(account: &str, fresh: &[Message]) {
         return;
     }
     if fresh.len() > INDIVIDUAL {
-        send(&format!("{} new messages", fresh.len()), account, "fili-mail").await;
+        send(
+            &format!("{} new messages", fresh.len()),
+            account,
+            "fili-mail",
+        )
+        .await;
         return;
     }
     for message in fresh {
@@ -30,7 +35,9 @@ pub async fn announce(account: &str, fresh: &[Message]) {
 /// The icon of the sender's site (kept, or fetched for at most 2.5 s), else Facteur's own
 async fn icon_of(address: &str) -> String {
     const OWN: &str = "fili-mail";
-    let Some(domain) = address.rsplit_once('@').map(|(_, d)| d.to_lowercase()) else { return OWN.into() };
+    let Some(domain) = address.rsplit_once('@').map(|(_, d)| d.to_lowercase()) else {
+        return OWN.into();
+    };
     if let Some(file) = crate::contacts::cached_favicon(&domain) {
         return file.display().to_string();
     }

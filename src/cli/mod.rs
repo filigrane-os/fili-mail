@@ -2,6 +2,8 @@ use clap::{CommandFactory, Parser, Subcommand};
 use std::io::{self, Read};
 mod account;
 mod call;
+#[cfg(unix)]
+mod filters;
 mod mail;
 mod output;
 
@@ -47,6 +49,12 @@ enum Command {
     #[cfg(all(feature = "agent", unix))]
     #[command(hide = true)]
     AgentOpencodeServer,
+    /// Sort the inbox by rules (move, label, mark), at once or after a delay; changes need --execute
+    #[cfg(unix)]
+    Filters {
+        #[command(subcommand)]
+        command: filters::Filters,
+    },
     /// Watch every account and notify of new mail (long-running)
     Daemon,
     /// Report backend version and implemented methods
@@ -253,6 +261,8 @@ pub fn run() {
         Command::Send(args) => args
             .params(io::stdin())
             .and_then(|params| runtime.block_on(call::dispatch(&session, "mail.send", &params))),
+        #[cfg(unix)]
+        Command::Filters { command } => command.run(&session, &runtime),
         Command::Info => runtime.block_on(session.dispatch("system.info", &empty)),
         Command::Favicon { .. } => unreachable!(),
         Command::Contacts { offline } => runtime.block_on(contacts(&session, offline)),

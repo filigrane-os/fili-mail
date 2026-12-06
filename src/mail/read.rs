@@ -94,14 +94,21 @@ fn shown_attrs(name: &str, attrs: Option<&Value>) -> Vec<Value> {
             let key = attr["name"].as_str()?;
             let value = attr["value"].as_str()?;
             let allowed = match key {
-                "src" => name == "img" && value.len() <= 12 * 1024 * 1024 && value.to_ascii_lowercase().starts_with("data:image/"),
-                "width" | "height" | "align" | "bgcolor" | "color" | "style" | "alt" => value.len() <= 2048,
+                "src" => {
+                    name == "img"
+                        && value.len() <= 12 * 1024 * 1024
+                        && value.to_ascii_lowercase().starts_with("data:image/")
+                }
+                "width" | "height" | "align" | "bgcolor" | "color" | "style" | "alt" => {
+                    value.len() <= 2048
+                }
                 // Layout of tables and the hooks of the message's own style sheet (inert names)
-                "class" | "id" | "valign" | "cellpadding" | "cellspacing" | "border" | "colspan" | "rowspan" | "dir"
-                | "face" | "size" => value.len() <= 1024,
+                "class" | "id" | "valign" | "cellpadding" | "cellspacing" | "border"
+                | "colspan" | "rowspan" | "dir" | "face" | "size" => value.len() <= 1024,
                 _ => false,
             };
-            (allowed && !value.chars().any(|c| c.is_control())).then(|| json!({"name":key,"value":value}))
+            (allowed && !value.chars().any(|c| c.is_control()))
+                .then(|| json!({"name":key,"value":value}))
         })
         .collect()
 }
@@ -246,7 +253,12 @@ fn safe_message(request: &ReadRequest, value: Value) -> Result<(Value, Vec<Strin
     // An invitation's iCalendar text (empty when there is none), without control characters other than line ends
     let calendar = value["nativeContent"]["calendar"]
         .as_str()
-        .filter(|t| t.len() <= 512 * 1024 && !t.chars().any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t')))
+        .filter(|t| {
+            t.len() <= 512 * 1024
+                && !t
+                    .chars()
+                    .any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t'))
+        })
         .unwrap_or("");
     Ok((
         json!({
