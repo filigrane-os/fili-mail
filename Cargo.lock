@@ -816,7 +816,7 @@ dependencies = [
 
 [[package]]
 name = "fili-mail"
-version = "1.14.0"
+version = "1.15.0"
 dependencies = [
  "base64",
  "cc",
@@ -862,8 +862,8 @@ dependencies = [
 
 [[package]]
 name = "fili-ui"
-version = "0.21.0"
-source = "git+https://github.com/filigrane-os/fili-ui?tag=v0.21.0#2e2810239c4ccd61b6077d91ad6e755550517c97"
+version = "0.22.0"
+source = "git+https://github.com/filigrane-os/fili-ui?tag=v0.22.0#de97dd0c6d1b1550c4242fa97f4881db8816e316"
 dependencies = [
  "cxx",
  "cxx-qt",

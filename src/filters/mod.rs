@@ -38,7 +38,8 @@ fn find<'a>(filters: &'a [Filter], id: &str) -> Result<&'a Filter, &'static str>
 }
 
 fn given(params: &Value) -> Result<Filter, &'static str> {
-    let filter: Filter = serde_json::from_value(params["filter"].clone()).map_err(|_| "filter_invalid")?;
+    let filter: Filter =
+        serde_json::from_value(params["filter"].clone()).map_err(|_| "filter_invalid")?;
     filter.validate()?;
     Ok(filter)
 }
@@ -56,19 +57,30 @@ fn upsert(filters: &mut Vec<Filter>, mut filter: Filter) -> Result<Filter, &'sta
         }
         filters.push(filter.clone());
     } else {
-        let old = filters.iter_mut().find(|f| f.id == filter.id).ok_or("filter_unknown")?;
+        let old = filters
+            .iter_mut()
+            .find(|f| f.id == filter.id)
+            .ok_or("filter_unknown")?;
         *old = filter.clone();
     }
     Ok(filter)
 }
 
 /// Every folder the filter names must exist on every account it covers (or be created, when asked to).
-async fn check_folders(session: &Session, filter: &Filter, create: bool) -> Result<(), &'static str> {
+async fn check_folders(
+    session: &Session,
+    filter: &Filter,
+    create: bool,
+) -> Result<(), &'static str> {
     let actions: Vec<_> = filter.actions.iter().filter(|a| a.needs_folder()).collect();
     if actions.is_empty() {
         return Ok(());
     }
-    for account in run::accounts().await?.iter().filter(|a| filter.applies_to(&a.id)) {
+    for account in run::accounts()
+        .await?
+        .iter()
+        .filter(|a| filter.applies_to(&a.id))
+    {
         for action in &actions {
             let label = action.kind != "move";
             let imap = matches!(account.provider.as_str(), "imap" | "outlook");
@@ -77,7 +89,9 @@ async fn check_folders(session: &Session, filter: &Filter, create: bool) -> Resu
             }
             if create && action.kind != "unlabel" {
                 run::create_folder(session, account, action.to.trim(), label).await?;
-            } else if run::find_folder(&run::folders(session, account).await?, &action.to, label).is_none() {
+            } else if run::find_folder(&run::folders(session, account).await?, &action.to, label)
+                .is_none()
+            {
                 return Err("filter_folder_unknown");
             }
         }
@@ -93,7 +107,9 @@ pub fn call<'a>(
     Box::pin(async move {
         let path = model::path();
         let account = params["account"].as_str().filter(|a| !a.is_empty());
-        let depth = params["depth"].as_u64().map_or(DEPTH, |d| d.clamp(1, 2000) as usize);
+        let depth = params["depth"]
+            .as_u64()
+            .map_or(DEPTH, |d| d.clamp(1, 2000) as usize);
         let id = params["id"].as_str().unwrap_or("");
         match method {
             "filters.list" => Ok(json!({"filters":model::load_from(&path)?,"path":path})),
@@ -107,7 +123,10 @@ pub fn call<'a>(
             }
             "filters.remove" | "filters.enable" => {
                 let mut filters = model::load_from(&path)?;
-                let at = filters.iter().position(|f| f.id == id).ok_or("filter_unknown")?;
+                let at = filters
+                    .iter()
+                    .position(|f| f.id == id)
+                    .ok_or("filter_unknown")?;
                 if method == "filters.remove" {
                     filters.remove(at);
                 } else {
@@ -117,20 +136,31 @@ pub fn call<'a>(
                 Ok(json!({"id":id}))
             }
             "filters.preview" => {
-                let filter = if params["filter"].is_object() { given(params)? } else { find(&model::load_from(&path)?, id)?.clone() };
+                let filter = if params["filter"].is_object() {
+                    given(params)?
+                } else {
+                    find(&model::load_from(&path)?, id)?.clone()
+                };
                 run::preview(session, &filter, account, depth).await
             }
             "filters.run" => {
                 let execute = params["execute"] == true;
-                Ok(run::pass(session, account, depth, execute).await?.value(execute))
+                Ok(run::pass(session, account, depth, execute)
+                    .await?
+                    .value(execute))
             }
             "filters.folders" => {
                 let wanted = account.ok_or("invalid_params")?;
                 let found = run::accounts().await?;
-                let account = found.iter().find(|a| a.id == wanted).ok_or("mail_account_unknown")?;
+                let account = found
+                    .iter()
+                    .find(|a| a.id == wanted)
+                    .ok_or("mail_account_unknown")?;
                 Ok(json!({"folders":run::folders(session, account).await?}))
             }
-            "filters.log" => Ok(json!({"entries":run::read_journal(params["limit"].as_u64().unwrap_or(50).min(500) as usize)})),
+            "filters.log" => Ok(
+                json!({"entries":run::read_journal(params["limit"].as_u64().unwrap_or(50).min(500) as usize)}),
+            ),
             _ => Err("unknown_method"),
         }
     })
@@ -146,19 +176,36 @@ mod tests {
         let mut filters = Vec::new();
         assert_eq!(upsert(&mut filters, base.clone()).unwrap().id, "f1");
         assert_eq!(upsert(&mut filters, base.clone()).unwrap().id, "f2");
-        let renamed = Filter { id: "f1".into(), name: "b".into(), ..base.clone() };
+        let renamed = Filter {
+            id: "f1".into(),
+            name: "b".into(),
+            ..base.clone()
+        };
         upsert(&mut filters, renamed).unwrap();
         assert_eq!((filters.len(), filters[0].name.as_str()), (2, "b"));
-        assert_eq!(upsert(&mut filters, Filter { id: "zz".into(), ..base }), Err("filter_unknown"));
+        assert_eq!(
+            upsert(
+                &mut filters,
+                Filter {
+                    id: "zz".into(),
+                    ..base
+                }
+            ),
+            Err("filter_unknown")
+        );
     }
 
     #[test]
     fn the_file_is_private() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("fili-mail-filters-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("fili-mail-filters-test-{}", std::process::id()));
         let path = dir.join("f.toml");
         write_private(&path, "x").unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -14,7 +14,13 @@ const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
 /// What `fili-contact list --json` printed, None when it is not installed, fails or is too slow
 fn list() -> Option<Value> {
-    let mut child = Command::new("fili-contact").args(["list", "--json"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = Command::new("fili-contact")
+        .args(["list", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
     let mut out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -46,8 +52,17 @@ pub fn people() -> Vec<(String, String)> {
 fn people_of(list: &Value) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for p in list.as_array().into_iter().flatten() {
-        let name = p["name"].as_str().filter(|n| !n.contains('@')).unwrap_or("").trim();
-        for e in p["emails"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        let name = p["name"]
+            .as_str()
+            .filter(|n| !n.contains('@'))
+            .unwrap_or("")
+            .trim();
+        for e in p["emails"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
             out.push((name.to_string(), e.to_string()));
         }
     }
@@ -67,7 +82,11 @@ mod tests {
         ]);
         assert_eq!(
             people_of(&list),
-            vec![("Fatine Hummel".to_string(), "fatine@a.org".to_string()), ("Fatine Hummel".to_string(), "fatine@b.org".to_string()), (String::new(), "noreply@x.org".to_string())]
+            vec![
+                ("Fatine Hummel".to_string(), "fatine@a.org".to_string()),
+                ("Fatine Hummel".to_string(), "fatine@b.org".to_string()),
+                (String::new(), "noreply@x.org".to_string())
+            ]
         );
         assert!(people_of(&Value::Null).is_empty());
     }

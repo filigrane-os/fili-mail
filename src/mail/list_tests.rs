@@ -210,7 +210,10 @@ async fn an_imap_folder_is_listed_by_name_with_the_search_as_criteria() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     for (query, expected) in [
         ("", "folder:\"Labels/Services Publics\""),
-        ("orbital", "folder:\"Labels/Services Publics\" TEXT \"orbital\""),
+        (
+            "orbital",
+            "folder:\"Labels/Services Publics\" TEXT \"orbital\"",
+        ),
     ] {
         list_with(
             ListRequest {
@@ -231,17 +234,19 @@ async fn an_imap_folder_is_listed_by_name_with_the_search_as_criteria() {
         assert_eq!(seen.lock().unwrap().last().unwrap()["query"], expected);
     }
     // Only IMAP has named folders
-    assert!(list_with(
-        ListRequest {
-            account: account(Provider::Gmail),
-            mailbox: Mailbox::Inbox,
-            query: String::new(),
-            limit: 25,
-            page_token: String::new(),
-            folder: "x".into(),
-        },
-        &recording_adapter(seen, json!({}))
-    )
-    .await
-    .is_err());
+    assert!(
+        list_with(
+            ListRequest {
+                account: account(Provider::Gmail),
+                mailbox: Mailbox::Inbox,
+                query: String::new(),
+                limit: 25,
+                page_token: String::new(),
+                folder: "x".into(),
+            },
+            &recording_adapter(seen, json!({}))
+        )
+        .await
+        .is_err()
+    );
 }

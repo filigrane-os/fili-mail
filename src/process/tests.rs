@@ -116,7 +116,8 @@ fn managed_termination_closes_descendant_pipes() {
 }
 #[tokio::test]
 async fn cancellation_terminates_descendants_before_their_side_effect() {
-    let root = std::env::temp_dir().join(format!("fili-mail-process-cancel-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("fili-mail-process-cancel-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let ready = root.join("ready");
     let forbidden = root.join("forbidden");

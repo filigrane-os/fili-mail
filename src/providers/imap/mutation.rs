@@ -374,9 +374,13 @@ pub(super) async fn call_planned(
                     // ("operation not allowed"). Only then, a copy into the destination is what moving from it means.
                     // Everywhere else, and on every server that accepts the MOVE, nothing changes.
                     let from_all = boxes.special.get("\\all").is_some_and(|all| all == &folder);
-                    let can_move = boxes.capabilities.iter().any(|v| v.eq_ignore_ascii_case("MOVE"));
+                    let can_move = boxes
+                        .capabilities
+                        .iter()
+                        .any(|v| v.eq_ignore_ascii_case("MOVE"));
                     if from_all && can_move {
-                        let moved = command(&mut w, &format!("UID MOVE {set} {}", quote(target)?)).await;
+                        let moved =
+                            command(&mut w, &format!("UID MOVE {set} {}", quote(target)?)).await;
                         if moved == Err("imap_command_failed") {
                             command(&mut w, &format!("UID COPY {set} {}", quote(target)?)).await?;
                         } else {
@@ -387,9 +391,14 @@ pub(super) async fn call_planned(
                         .iter()
                         .any(|v| v.eq_ignore_ascii_case("MOVE"))
                     {
-                        command(&mut w, &format!("UID MOVE {set} {}", quote(target)?)).await.inspect_err(|_| {
-                            log::warn!("IMAP move refused: from {folder:?} to {target:?}, {} messages", uids.len())
-                        })?;
+                        command(&mut w, &format!("UID MOVE {set} {}", quote(target)?))
+                            .await
+                            .inspect_err(|_| {
+                                log::warn!(
+                                    "IMAP move refused: from {folder:?} to {target:?}, {} messages",
+                                    uids.len()
+                                )
+                            })?;
                     } else {
                         command(&mut w, &format!("UID COPY {set} {}", quote(target)?)).await?;
                         command(
@@ -411,7 +420,11 @@ pub(super) async fn call_planned(
         } else if let Some((groups, target)) = copying {
             for (folder, uids) in groups {
                 command(&mut w, &format!("SELECT {}", quote(&folder)?)).await?;
-                let set = uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+                let set = uids
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
                 command(&mut w, &format!("UID COPY {set} {}", quote(&target)?)).await?;
             }
             read::invalidate().await;
@@ -446,13 +459,24 @@ pub(super) async fn call_planned(
             let selected = command(&mut w, &format!("SELECT {}", quote(&folder)?)).await?;
             let exists = String::from_utf8_lossy(&selected)
                 .lines()
-                .find_map(|l| l.strip_prefix("* ")?.trim_end().strip_suffix(" EXISTS")?.trim().parse::<u32>().ok())
+                .find_map(|l| {
+                    l.strip_prefix("* ")?
+                        .trim_end()
+                        .strip_suffix(" EXISTS")?
+                        .trim()
+                        .parse::<u32>()
+                        .ok()
+                })
                 .unwrap_or(0);
             // One batch per call (the oldest 500 by position): a big Trash would not fit in the call's time budget.
             // The caller repeats while `remaining` is not 0.
             let batch = exists.min(EMPTY_TRASH_BATCH);
             if batch > 0 {
-                command(&mut w, &format!("STORE 1:{batch} +FLAGS.SILENT (\\Deleted)")).await?;
+                command(
+                    &mut w,
+                    &format!("STORE 1:{batch} +FLAGS.SILENT (\\Deleted)"),
+                )
+                .await?;
                 command(&mut w, "EXPUNGE").await?;
             }
             read::invalidate().await;

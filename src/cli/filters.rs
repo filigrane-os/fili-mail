@@ -97,37 +97,64 @@ fn schema() -> Value {
 
 fn given() -> Result<Value, &'static str> {
     let mut text = String::new();
-    std::io::stdin().take(64 * 1024).read_to_string(&mut text).map_err(|_| "invalid_params")?;
+    std::io::stdin()
+        .take(64 * 1024)
+        .read_to_string(&mut text)
+        .map_err(|_| "invalid_params")?;
     serde_json::from_str(&text).map_err(|_| "filter_invalid")
 }
 
 impl Filters {
-    pub(super) fn run(self, session: &Session, runtime: &tokio::runtime::Runtime) -> Result<Value, &'static str> {
-        let call = |method: &str, params: Value| runtime.block_on(session.dispatch(method, &params));
+    pub(super) fn run(
+        self,
+        session: &Session,
+        runtime: &tokio::runtime::Runtime,
+    ) -> Result<Value, &'static str> {
+        let call =
+            |method: &str, params: Value| runtime.block_on(session.dispatch(method, &params));
         // A change that is only described, as for the mail actions
         let preview = |change: Value| Ok(json!({"executed":false,"preview":change}));
         match self {
             Filters::List => call("filters.list", json!({})),
             Filters::Schema => Ok(schema()),
             Filters::Folders { account } => call("filters.folders", json!({"account":account})),
-            Filters::Preview { id: Some(id), account } => call("filters.preview", json!({"id":id,"account":account})),
-            Filters::Preview { id: None, account } => call("filters.preview", json!({"filter":given()?,"account":account})),
-            Filters::Add { execute, create_missing } => {
+            Filters::Preview {
+                id: Some(id),
+                account,
+            } => call("filters.preview", json!({"id":id,"account":account})),
+            Filters::Preview { id: None, account } => call(
+                "filters.preview",
+                json!({"filter":given()?,"account":account}),
+            ),
+            Filters::Add {
+                execute,
+                create_missing,
+            } => {
                 let filter = given()?;
                 if execute {
-                    return call("filters.save", json!({"filter":filter,"createMissing":create_missing}));
+                    return call(
+                        "filters.save",
+                        json!({"filter":filter,"createMissing":create_missing}),
+                    );
                 }
-                let parsed: crate::filters::model::Filter = serde_json::from_value(filter.clone()).map_err(|_| "filter_invalid")?;
+                let parsed: crate::filters::model::Filter =
+                    serde_json::from_value(filter.clone()).map_err(|_| "filter_invalid")?;
                 parsed.validate()?;
                 preview(filter)
             }
             Filters::Remove { id, execute: true } => call("filters.remove", json!({"id":id})),
-            Filters::Enable { id, execute: true } => call("filters.enable", json!({"id":id,"enabled":true})),
-            Filters::Disable { id, execute: true } => call("filters.enable", json!({"id":id,"enabled":false})),
+            Filters::Enable { id, execute: true } => {
+                call("filters.enable", json!({"id":id,"enabled":true}))
+            }
+            Filters::Disable { id, execute: true } => {
+                call("filters.enable", json!({"id":id,"enabled":false}))
+            }
             Filters::Remove { id, .. } => preview(json!({"remove":id})),
             Filters::Enable { id, .. } => preview(json!({"enable":id})),
             Filters::Disable { id, .. } => preview(json!({"disable":id})),
-            Filters::Run { account, execute } => call("filters.run", json!({"account":account,"execute":execute})),
+            Filters::Run { account, execute } => {
+                call("filters.run", json!({"account":account,"execute":execute}))
+            }
             Filters::Log { limit } => call("filters.log", json!({"limit":limit})),
         }
     }

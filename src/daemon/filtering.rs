@@ -12,7 +12,9 @@ const DEEP_EVERY: Duration = Duration::from_secs(3600);
 const LOOK_EVERY: Duration = Duration::from_secs(30);
 
 fn modified() -> Option<std::time::SystemTime> {
-    std::fs::metadata(filters::model::path()).and_then(|m| m.modified()).ok()
+    std::fs::metadata(filters::model::path())
+        .and_then(|m| m.modified())
+        .ok()
 }
 
 /// Returns what to notify when new mail arrived.

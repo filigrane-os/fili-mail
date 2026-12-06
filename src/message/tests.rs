@@ -146,13 +146,18 @@ fn html_body_goes_out_as_text_and_html_alternatives() {
         "bodyHtml": "<p>Hello <b>bold</b></p>",
     }))
     .unwrap();
-    let bytes = URL_SAFE_NO_PAD.decode(raw["raw"].as_str().unwrap()).unwrap();
+    let bytes = URL_SAFE_NO_PAD
+        .decode(raw["raw"].as_str().unwrap())
+        .unwrap();
     let parsed = mailparse::parse_mail(&bytes).unwrap();
     assert_eq!(parsed.ctype.mimetype, "multipart/alternative");
     assert_eq!(parsed.subparts[0].ctype.mimetype, "text/plain");
     assert_eq!(parsed.subparts[0].get_body().unwrap().trim(), "Hello bold");
     assert_eq!(parsed.subparts[1].ctype.mimetype, "text/html");
-    assert_eq!(parsed.subparts[1].get_body().unwrap(), "<p>Hello <b>bold</b></p>");
+    assert_eq!(
+        parsed.subparts[1].get_body().unwrap(),
+        "<p>Hello <b>bold</b></p>"
+    );
 }
 
 #[test]

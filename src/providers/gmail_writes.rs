@@ -28,11 +28,15 @@ fn label_color(params: &Value) -> Result<Option<Value>, &'static str> {
     let hex = |key: &str| {
         color[key]
             .as_str()
-            .filter(|s| s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()))
+            .filter(|s| {
+                s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+            })
             .map(str::to_lowercase)
             .ok_or("invalid_params")
     };
-    Ok(Some(json!({"backgroundColor":hex("backgroundColor")?,"textColor":hex("textColor")?})))
+    Ok(Some(
+        json!({"backgroundColor":hex("backgroundColor")?,"textColor":hex("textColor")?}),
+    ))
 }
 
 fn strings(params: &Value, key: &str, max: usize) -> Result<Value, &'static str> {

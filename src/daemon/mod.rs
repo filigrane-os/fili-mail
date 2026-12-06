@@ -45,7 +45,12 @@ pub fn run() -> i32 {
     };
     // Its own log file (the window has another); after the lock, so that a second daemon leaves the first one's log alone.
     // No account address ever goes in it: the log is read in the Debug panel and may leave in an incident.
-    crate::logs::init("fili-mail-daemon", "filigrane-os/fili-mail", env!("CARGO_PKG_VERSION"), crate::window_parts::incidents_on());
+    crate::logs::init(
+        "fili-mail-daemon",
+        "filigrane-os/fili-mail",
+        env!("CARGO_PKG_VERSION"),
+        crate::window_parts::incidents_on(),
+    );
     let Ok(runtime) = crate::backend::runtime() else {
         log::error!("cannot start the runtime");
         return 1;
@@ -129,7 +134,10 @@ async fn exact_unread(session: &Session, account: &str) -> Option<u64> {
         return None;
     }
     let label = session
-        .dispatch("gmail.labelCounts", &json!({"accountId":account,"id":"INBOX"}))
+        .dispatch(
+            "gmail.labelCounts",
+            &json!({"accountId":account,"id":"INBOX"}),
+        )
         .await
         .ok()?;
     label["unread"].as_u64()

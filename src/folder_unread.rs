@@ -23,11 +23,20 @@ pub fn apply(folders: &mut [Value], counts: &HashMap<String, u64>) {
 
 /// What to remember for the next load: the counts of the folders that still exist, the fresh answer over the old one.
 /// A folder deleted or renamed since drops out, so its number cannot come back.
-pub fn remembered(folders: &[Value], old: &HashMap<String, u64>, fresh: &HashMap<String, u64>) -> HashMap<String, u64> {
+pub fn remembered(
+    folders: &[Value],
+    old: &HashMap<String, u64>,
+    fresh: &HashMap<String, u64>,
+) -> HashMap<String, u64> {
     folders
         .iter()
         .filter_map(|f| f["id"].as_str())
-        .filter_map(|id| fresh.get(id).or_else(|| old.get(id)).map(|n| (id.to_owned(), *n)))
+        .filter_map(|id| {
+            fresh
+                .get(id)
+                .or_else(|| old.get(id))
+                .map(|n| (id.to_owned(), *n))
+        })
         .collect()
 }
 
@@ -49,7 +58,10 @@ pub async fn fetch(session: &Session, account: &str, folders: &[Value]) -> HashM
 
 /// Whether the folders are the ones the counts were made for (a folder created, renamed or deleted since changes it).
 pub fn same_folders(folders: &[Value], counts: &HashMap<String, u64>) -> bool {
-    folders.len() == counts.len() && folders.iter().all(|f| f["id"].as_str().is_some_and(|id| counts.contains_key(id)))
+    folders.len() == counts.len()
+        && folders
+            .iter()
+            .all(|f| f["id"].as_str().is_some_and(|id| counts.contains_key(id)))
 }
 
 #[cfg(test)]
@@ -62,7 +74,10 @@ mod tests {
 
     #[test]
     fn count_is_read_from_the_server_answer() {
-        assert_eq!(unread_of(&json!({"id":"Folders/Newsletters","unread":7,"total":120})), Some(7));
+        assert_eq!(
+            unread_of(&json!({"id":"Folders/Newsletters","unread":7,"total":120})),
+            Some(7)
+        );
         assert_eq!(unread_of(&json!({"id":"x","unread":0,"total":3})), Some(0));
     }
 
@@ -75,10 +90,20 @@ mod tests {
 
     #[test]
     fn counts_land_on_the_matching_folders() {
-        let mut folders = vec![folder("Folders/Newsletters", 0), folder("Folders/Transactions", 0), folder("Labels/Code", 0)];
-        let counts = HashMap::from([("Folders/Newsletters".to_owned(), 12), ("Labels/Code".to_owned(), 2)]);
+        let mut folders = vec![
+            folder("Folders/Newsletters", 0),
+            folder("Folders/Transactions", 0),
+            folder("Labels/Code", 0),
+        ];
+        let counts = HashMap::from([
+            ("Folders/Newsletters".to_owned(), 12),
+            ("Labels/Code".to_owned(), 2),
+        ]);
         apply(&mut folders, &counts);
-        let got: Vec<u64> = folders.iter().map(|f| f["unread"].as_u64().unwrap()).collect();
+        let got: Vec<u64> = folders
+            .iter()
+            .map(|f| f["unread"].as_u64().unwrap())
+            .collect();
         assert_eq!(got, [12, 0, 2]);
     }
 
@@ -92,11 +117,18 @@ mod tests {
     #[test]
     fn remembered_counts_follow_the_folders_that_still_exist() {
         let folders = vec![folder("A", 0), folder("B", 0)];
-        let old = HashMap::from([("A".to_owned(), 3), ("B".to_owned(), 4), ("Gone".to_owned(), 9)]);
+        let old = HashMap::from([
+            ("A".to_owned(), 3),
+            ("B".to_owned(), 4),
+            ("Gone".to_owned(), 9),
+        ]);
         let fresh = HashMap::from([("A".to_owned(), 1)]);
         let kept = remembered(&folders, &old, &fresh);
         // A: the fresh answer; B: no answer, the old count stays; Gone: the folder no longer exists
-        assert_eq!(kept, HashMap::from([("A".to_owned(), 1), ("B".to_owned(), 4)]));
+        assert_eq!(
+            kept,
+            HashMap::from([("A".to_owned(), 1), ("B".to_owned(), 4)])
+        );
     }
 
     #[test]
@@ -105,7 +137,10 @@ mod tests {
         let both = HashMap::from([("A".to_owned(), 1), ("B".to_owned(), 0)]);
         assert!(same_folders(&folders, &both));
         assert!(!same_folders(&folders, &HashMap::new()));
-        assert!(!same_folders(&folders, &HashMap::from([("A".to_owned(), 1)])));
+        assert!(!same_folders(
+            &folders,
+            &HashMap::from([("A".to_owned(), 1)])
+        ));
         // B renamed to C: same size, different set
         assert!(!same_folders(&[folder("A", 0), folder("C", 0)], &both));
     }
@@ -113,7 +148,10 @@ mod tests {
     #[test]
     fn a_count_for_an_unknown_folder_adds_nothing() {
         let mut folders = vec![folder("Folders/Newsletters", 0)];
-        apply(&mut folders, &HashMap::from([("Folders/Gone".to_owned(), 9)]));
+        apply(
+            &mut folders,
+            &HashMap::from([("Folders/Gone".to_owned(), 9)]),
+        );
         assert_eq!(folders.len(), 1);
         assert_eq!(folders[0]["unread"], 0);
     }

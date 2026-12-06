@@ -136,7 +136,12 @@ mod tests {
         std::fs::create_dir_all(&untouched).unwrap();
         std::fs::write(untouched.join("job.json"), b"must survive").unwrap();
         reserve_limit(&temp.0, 40, None, 100).unwrap();
-        assert!(!temp.0.join("fili-mail/bodies/account-one/old.json").exists());
+        assert!(
+            !temp
+                .0
+                .join("fili-mail/bodies/account-one/old.json")
+                .exists()
+        );
         assert!(
             temp.0
                 .join("fili-mail/resources/account-two/recent.json")

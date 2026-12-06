@@ -64,8 +64,14 @@ pub(crate) async fn list_with(
     };
     let provider_query = if !header_query.is_empty() {
         // Without a named folder the quick pass stays in the mailbox shown: scanning the whole account is what is slow
-        match (request.folder.is_empty(), header_query.strip_prefix("search:")) {
-            (true, Some(criteria)) => match crate::providers::domain::mailbox_query(request.account.provider.id(), &provider_mailbox) {
+        match (
+            request.folder.is_empty(),
+            header_query.strip_prefix("search:"),
+        ) {
+            (true, Some(criteria)) => match crate::providers::domain::mailbox_query(
+                request.account.provider.id(),
+                &provider_mailbox,
+            ) {
                 Some(mailbox) => format!("{mailbox} {criteria}"),
                 None => header_query,
             },

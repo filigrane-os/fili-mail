@@ -78,7 +78,8 @@ fn parse_criteria(criteria: &str) -> Option<Vec<Term>> {
         *at += 1;
         tokens.get(*at - 1)
     };
-    let keyword = |token: Option<&Token>, name: &str| matches!(token, Some(Token::Word(w)) if w == name);
+    let keyword =
+        |token: Option<&Token>, name: &str| matches!(token, Some(Token::Word(w)) if w == name);
     while at < tokens.len() {
         match next(&mut at)? {
             Token::Word(w) if w == "OR" => {
@@ -86,7 +87,9 @@ fn parse_criteria(criteria: &str) -> Option<Vec<Term>> {
                 if !keyword(next(&mut at), "SUBJECT") {
                     return None;
                 }
-                let Some(Token::Text(word)) = next(&mut at) else { return None };
+                let Some(Token::Text(word)) = next(&mut at) else {
+                    return None;
+                };
                 let word = word.clone();
                 if !keyword(next(&mut at), "OR") || !keyword(next(&mut at), "FROM") {
                     return None;
@@ -105,7 +108,9 @@ fn parse_criteria(criteria: &str) -> Option<Vec<Term>> {
                     "TO" => "TO",
                     _ => "SUBJECT",
                 };
-                let Some(Token::Text(value)) = next(&mut at) else { return None };
+                let Some(Token::Text(value)) = next(&mut at) else {
+                    return None;
+                };
                 terms.push(Term::Field(name, value.clone()));
             }
             _ => return None,
@@ -162,7 +167,8 @@ fn open() -> Result<rusqlite::Connection> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
     }
-    db.busy_timeout(Duration::from_secs(10)).map_err(|_| "cache_unavailable")?;
+    db.busy_timeout(Duration::from_secs(10))
+        .map_err(|_| "cache_unavailable")?;
     let _ = db.pragma_update(None, "journal_mode", "WAL");
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS hdr(account TEXT NOT NULL, folder TEXT NOT NULL, validity INTEGER NOT NULL,
@@ -183,11 +189,18 @@ fn load(account: &str, folder: &str, validity: u64) -> Result<Vec<Row>> {
     )
     .map_err(failed)?;
     let mut statement = db
-        .prepare("SELECT uid, subject, sender, recipients FROM hdr WHERE account = ?1 AND folder = ?2")
+        .prepare(
+            "SELECT uid, subject, sender, recipients FROM hdr WHERE account = ?1 AND folder = ?2",
+        )
         .map_err(failed)?;
     let rows = statement
         .query_map(rusqlite::params![account, folder], |r| {
-            Ok(Row { uid: r.get(0)?, subject: r.get(1)?, sender: r.get(2)?, recipients: r.get(3)? })
+            Ok(Row {
+                uid: r.get(0)?,
+                subject: r.get(1)?,
+                sender: r.get(2)?,
+                recipients: r.get(3)?,
+            })
         })
         .map_err(failed)?
         .collect::<std::result::Result<Vec<_>, _>>()
@@ -205,7 +218,15 @@ fn store(account: &str, folder: &str, validity: u64, rows: &[Row]) -> Result<()>
             .map_err(failed)?;
         for r in rows {
             statement
-                .execute(rusqlite::params![account, folder, validity as i64, r.uid, r.subject, r.sender, r.recipients])
+                .execute(rusqlite::params![
+                    account,
+                    folder,
+                    validity as i64,
+                    r.uid,
+                    r.subject,
+                    r.sender,
+                    r.recipients
+                ])
                 .map_err(failed)?;
         }
     }
@@ -256,7 +277,11 @@ async fn fill(p: &Value, folder: &str, validity: u64, missing: &[u32]) -> Result
         return Err("imap_search_expired");
     }
     for batch in missing.chunks(BATCH) {
-        let set = batch.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+        let set = batch
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
         let data = command(
             &mut wire,
             &format!("UID FETCH {set} (UID BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT)])"),
@@ -289,19 +314,31 @@ pub(super) async fn search(
     let account = p["accountId"].as_str()?.to_owned();
     let known = {
         let (account, folder) = (account.clone(), folder.to_owned());
-        tokio::task::spawn_blocking(move || load(&account, &folder, validity)).await.ok()?.ok()?
+        tokio::task::spawn_blocking(move || load(&account, &folder, validity))
+            .await
+            .ok()?
+            .ok()?
     };
     let have: HashSet<u32> = known.iter().map(|r| r.uid).collect();
     let live: HashSet<u32> = snapshot.iter().copied().collect();
-    let missing: Vec<u32> = snapshot.iter().copied().filter(|uid| !have.contains(uid)).collect();
-    let gone: Vec<u32> = have.iter().copied().filter(|uid| !live.contains(uid)).collect();
+    let missing: Vec<u32> = snapshot
+        .iter()
+        .copied()
+        .filter(|uid| !have.contains(uid))
+        .collect();
+    let gone: Vec<u32> = have
+        .iter()
+        .copied()
+        .filter(|uid| !live.contains(uid))
+        .collect();
     if !gone.is_empty() {
         let (account, folder) = (account.clone(), folder.to_owned());
         let _ = tokio::task::spawn_blocking(move || prune(&account, &folder, &gone)).await;
     }
     let mut rows: HashMap<u32, Row> = known.into_iter().map(|r| (r.uid, r)).collect();
     if !missing.is_empty() {
-        let blocking = missing.len() <= INLINE_MAX || std::env::var("FILI_MAIL_INDEX").is_ok_and(|v| v == "wait");
+        let blocking = missing.len() <= INLINE_MAX
+            || std::env::var("FILI_MAIL_INDEX").is_ok_and(|v| v == "wait");
         if !blocking {
             let marker = format!("{account}\u{0}{folder}");
             if FILLING.lock().ok()?.insert(marker.clone()) {
@@ -317,9 +354,17 @@ pub(super) async fn search(
         }
         fill(p, folder, validity, &missing).await.ok()?;
         let (account, folder) = (account.clone(), folder.to_owned());
-        let again = tokio::task::spawn_blocking(move || load(&account, &folder, validity)).await.ok()?.ok()?;
+        let again = tokio::task::spawn_blocking(move || load(&account, &folder, validity))
+            .await
+            .ok()?
+            .ok()?;
         rows = again.into_iter().map(|r| (r.uid, r)).collect();
-        if snapshot.iter().filter(|uid| !rows.contains_key(uid)).count() > TOLERATED_GAPS {
+        if snapshot
+            .iter()
+            .filter(|uid| !rows.contains_key(uid))
+            .count()
+            > TOLERATED_GAPS
+        {
             return None;
         }
     }
@@ -339,8 +384,16 @@ mod tests {
 
     #[test]
     fn criteria_written_by_the_quick_search_are_read_back() {
-        let terms = parse_criteria(r#"OR SUBJECT "facture" OR FROM "facture" TO "facture" FROM "amazon""#).unwrap();
-        assert_eq!(terms, vec![Term::Word("facture".into()), Term::Field("FROM", "amazon".into())]);
+        let terms =
+            parse_criteria(r#"OR SUBJECT "facture" OR FROM "facture" TO "facture" FROM "amazon""#)
+                .unwrap();
+        assert_eq!(
+            terms,
+            vec![
+                Term::Word("facture".into()),
+                Term::Field("FROM", "amazon".into())
+            ]
+        );
         let quoted = parse_criteria(r#"SUBJECT "a \"b\" é""#).unwrap();
         assert_eq!(quoted, vec![Term::Field("SUBJECT", "a \"b\" é".into())]);
     }
@@ -371,6 +424,12 @@ mod tests {
         assert!(matches_row(&row, &word("c@d.fr")));
         assert!(!matches_row(&row, &word("amazon")));
         assert!(!matches_row(&row, &[Term::Field("TO", "theo".into())]));
-        assert!(matches_row(&row, &[Term::Field("FROM", "theo".into()), Term::Field("SUBJECT", "décembre".into())]));
+        assert!(matches_row(
+            &row,
+            &[
+                Term::Field("FROM", "theo".into()),
+                Term::Field("SUBJECT", "décembre".into())
+            ]
+        ));
     }
 }

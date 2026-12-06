@@ -115,7 +115,9 @@ mod unix {
                 .ctime_nsec(),
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
-        let dir = directories(&temp.0, &["fili-mail"], false).unwrap().unwrap();
+        let dir = directories(&temp.0, &["fili-mail"], false)
+            .unwrap()
+            .unwrap();
         open_private(&dir, "record", false).unwrap().unwrap();
         let after = (
             fs::metadata(temp.0.join("fili-mail")).unwrap().ctime_nsec(),
@@ -132,12 +134,17 @@ mod unix {
             .unwrap();
             open_private(&dir, "record", false).unwrap().unwrap();
             assert_eq!(
-                fs::metadata(temp.0.join("fili-mail/record")).unwrap().mode() & 0o7777,
+                fs::metadata(temp.0.join("fili-mail/record"))
+                    .unwrap()
+                    .mode()
+                    & 0o7777,
                 0o600
             );
         }
         fs::set_permissions(temp.0.join("fili-mail"), fs::Permissions::from_mode(0o2700)).unwrap();
-        directories(&temp.0, &["fili-mail"], false).unwrap().unwrap();
+        directories(&temp.0, &["fili-mail"], false)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             fs::metadata(temp.0.join("fili-mail")).unwrap().mode() & 0o7777,
             0o700

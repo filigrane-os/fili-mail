@@ -7,9 +7,24 @@ pub const MAX_FILTERS: usize = 100;
 const MAX_ITEMS: usize = 20;
 const MAX_TEXT: usize = 500;
 
-pub const FIELDS: &[&str] = &["from", "to", "cc", "recipient", "subject", "body", "attachment", "size", "unread", "starred"];
-pub const OPERATORS: &[&str] = &["contains", "is", "starts", "ends", "domain", "matches", "larger", "smaller"];
-pub const ACTIONS: &[&str] = &["move", "label", "unlabel", "archive", "trash", "spam", "read", "unread", "star", "unstar"];
+pub const FIELDS: &[&str] = &[
+    "from",
+    "to",
+    "cc",
+    "recipient",
+    "subject",
+    "body",
+    "attachment",
+    "size",
+    "unread",
+    "starred",
+];
+pub const OPERATORS: &[&str] = &[
+    "contains", "is", "starts", "ends", "domain", "matches", "larger", "smaller",
+];
+pub const ACTIONS: &[&str] = &[
+    "move", "label", "unlabel", "archive", "trash", "spam", "read", "unread", "star", "unstar",
+];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -135,7 +150,9 @@ impl Condition {
             return Err("filter_invalid_condition");
         }
         let fits = match field {
-            "attachment" | "unread" | "starred" => op == "is" && matches!(self.value.as_str(), "true" | "false"),
+            "attachment" | "unread" | "starred" => {
+                op == "is" && matches!(self.value.as_str(), "true" | "false")
+            }
             "size" => matches!(op, "larger" | "smaller") && size_bytes(&self.value).is_some(),
             _ => {
                 // An empty text would match every message: never what was meant
@@ -151,19 +168,27 @@ impl Condition {
 
 impl Filter {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.name.trim().is_empty() || self.name.len() > MAX_TEXT || self.name.chars().any(char::is_control) {
+        if self.name.trim().is_empty()
+            || self.name.len() > MAX_TEXT
+            || self.name.chars().any(char::is_control)
+        {
             return Err("filter_invalid_name");
         }
         if !matches!(self.matching.as_str(), "all" | "any") {
             return Err("filter_invalid_match");
         }
-        if !matches!(self.after.as_str(), "arrival" | "read") || delay_seconds(&self.delay).is_none() {
+        if !matches!(self.after.as_str(), "arrival" | "read")
+            || delay_seconds(&self.delay).is_none()
+        {
             return Err("filter_invalid_delay");
         }
         if self.when.is_empty() || self.when.len() > MAX_ITEMS || self.unless.len() > MAX_ITEMS {
             return Err("filter_invalid_condition");
         }
-        self.when.iter().chain(&self.unless).try_for_each(Condition::validate)?;
+        self.when
+            .iter()
+            .chain(&self.unless)
+            .try_for_each(Condition::validate)?;
         if self.actions.is_empty() || self.actions.len() > MAX_ITEMS {
             return Err("filter_invalid_action");
         }
@@ -185,10 +210,20 @@ impl Filter {
 
     /// Changes when what the filter does changes, so that an edited filter looks at old messages again.
     pub fn revision(&self) -> String {
-        let mut meaning = serde_json::json!([self.matching, self.delay, self.after, self.when, self.unless, self.actions]);
+        let mut meaning = serde_json::json!([
+            self.matching,
+            self.delay,
+            self.after,
+            self.when,
+            self.unless,
+            self.actions
+        ]);
         // Only when set, so the revisions of the filters made before it stay what they were
         if self.existing {
-            meaning.as_array_mut().expect("an array").push(serde_json::json!("existing"));
+            meaning
+                .as_array_mut()
+                .expect("an array")
+                .push(serde_json::json!("existing"));
         }
         let digest = Sha256::digest(meaning.to_string().as_bytes());
         let short: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
@@ -226,9 +261,13 @@ pub fn load_from(path: &std::path::Path) -> Result<Vec<Filter>, &'static str> {
 }
 
 pub fn render(filters: &[Filter]) -> Result<String, &'static str> {
-    let document = Document { filters: filters.to_vec() };
+    let document = Document {
+        filters: filters.to_vec(),
+    };
     let body = toml_edit::ser::to_string_pretty(&document).map_err(|_| "filter_file_invalid")?;
-    Ok(format!("# Filters of Facteur (fili-mail). Edit here, in the window (Mailbox > Filters) or with `fili-mail filters`.\n\n{body}"))
+    Ok(format!(
+        "# Filters of Facteur (fili-mail). Edit here, in the window (Mailbox > Filters) or with `fili-mail filters`.\n\n{body}"
+    ))
 }
 
 pub fn save_to(path: &std::path::Path, filters: &[Filter]) -> Result<(), &'static str> {
@@ -253,22 +292,35 @@ mod tests {
         let filter = sample();
         assert!(filter.enabled);
         assert_eq!(filter.matching, "all");
-        assert_eq!(parse(&render(std::slice::from_ref(&filter)).unwrap()).unwrap(), vec![filter]);
+        assert_eq!(
+            parse(&render(std::slice::from_ref(&filter)).unwrap()).unwrap(),
+            vec![filter]
+        );
     }
 
     #[test]
     fn dangerous_or_empty_rules_are_refused() {
         let mut f = sample();
-        f.when[0] = Condition { field: "subject".into(), op: String::new(), value: " ".into() };
+        f.when[0] = Condition {
+            field: "subject".into(),
+            op: String::new(),
+            value: " ".into(),
+        };
         assert_eq!(f.validate(), Err("filter_invalid_condition"));
         let mut f = sample();
         f.when.clear();
         assert_eq!(f.validate(), Err("filter_invalid_condition"));
         let mut f = sample();
-        f.actions.push(Action { kind: "trash".into(), to: String::new() });
+        f.actions.push(Action {
+            kind: "trash".into(),
+            to: String::new(),
+        });
         assert_eq!(f.validate(), Err("filter_two_destinations"));
         let mut f = sample();
-        f.actions[0] = Action { kind: "send".into(), to: String::new() };
+        f.actions[0] = Action {
+            kind: "send".into(),
+            to: String::new(),
+        };
         assert_eq!(f.validate(), Err("filter_invalid_action"));
         assert!(parse("[[filter]]\nname='x'\nforward='a@b'\n").is_err());
     }

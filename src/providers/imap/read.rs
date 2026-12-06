@@ -486,20 +486,26 @@ struct FolderDates {
     state: (u64, u64, u64),
     dates: BTreeMap<u32, i64>,
 }
-static FOLDER_DATES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, FolderDates>>> =
-    std::sync::LazyLock::new(Default::default);
+static FOLDER_DATES: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, FolderDates>>,
+> = std::sync::LazyLock::new(Default::default);
 
 /// (UIDVALIDITY, UIDNEXT, EXISTS) from a SELECT answer; None when the server leaves one out (then nothing is reused).
 fn select_state(data: &[u8]) -> Option<(u64, u64, u64)> {
     let text = String::from_utf8_lossy(data);
     let after = |marker: &str| -> Option<u64> {
         let rest = &text[text.find(marker)? + marker.len()..];
-        rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+        rest.split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse()
+            .ok()
     };
     let exists = text.lines().find_map(|line| {
         let mut words = line.split_whitespace();
         match (words.next(), words.next(), words.next()) {
-            (Some("*"), Some(n), Some(word)) if word.eq_ignore_ascii_case("EXISTS") => n.parse().ok(),
+            (Some("*"), Some(n), Some(word)) if word.eq_ignore_ascii_case("EXISTS") => {
+                n.parse().ok()
+            }
             _ => None,
         }
     })?;
@@ -562,10 +568,12 @@ async fn list(w: &mut Wire, p: &Value, boxes: &Mailboxes) -> Result<Value> {
         // UIDs or relying on sequence numbers that move when mail is expunged.
         // Same folder state as when the dates were read: nothing to ask. Same UIDVALIDITY: the dates already known stay.
         let (same, known) = match (state, FOLDER_DATES.lock().ok()) {
-            (Some(state), Some(cache)) => match cache.get(&cache_key).filter(|c| c.state.0 == state.0) {
-                Some(c) => (c.state == state, c.dates.clone()),
-                None => (false, BTreeMap::new()),
-            },
+            (Some(state), Some(cache)) => {
+                match cache.get(&cache_key).filter(|c| c.state.0 == state.0) {
+                    Some(c) => (c.state == state, c.dates.clone()),
+                    None => (false, BTreeMap::new()),
+                }
+            }
             _ => (false, BTreeMap::new()),
         };
         let mut snapshot: Vec<u32> = if same {
@@ -575,8 +583,15 @@ async fn list(w: &mut Wire, p: &Value, boxes: &Mailboxes) -> Result<Value> {
                 .into_keys()
                 .collect()
         };
-        let unknown: Vec<u32> = snapshot.iter().copied().filter(|uid| !known.contains_key(uid)).collect();
-        let mut dates: BTreeMap<u32, i64> = known.into_iter().filter(|(uid, _)| snapshot.binary_search(uid).is_ok()).collect();
+        let unknown: Vec<u32> = snapshot
+            .iter()
+            .copied()
+            .filter(|uid| !known.contains_key(uid))
+            .collect();
+        let mut dates: BTreeMap<u32, i64> = known
+            .into_iter()
+            .filter(|(uid, _)| snapshot.binary_search(uid).is_ok())
+            .collect();
         for window in unknown.chunks(4096) {
             // Name the batch by its first and last UID, never as a list: 1795
             // four-digit UIDs make a 9 KB argument, which Stalwart refuses with
@@ -603,7 +618,13 @@ async fn list(w: &mut Wire, p: &Value, boxes: &Mailboxes) -> Result<Value> {
         }
         snapshot.retain(|uid| dates.contains_key(uid));
         if let (Some(state), Ok(mut cache)) = (state, FOLDER_DATES.lock()) {
-            cache.insert(cache_key.clone(), FolderDates { state, dates: dates.clone() });
+            cache.insert(
+                cache_key.clone(),
+                FolderDates {
+                    state,
+                    dates: dates.clone(),
+                },
+            );
         }
         if let Some(ceiling) = ceiling {
             snapshot.retain(|uid| *uid <= ceiling)

@@ -43,6 +43,8 @@
         { "label": "Reply All", "keys": "Ctrl+Alt+R", "exec": "fili-mail ctl --pid %pid action reply-all" },
         { "label": "Forward", "keys": "Ctrl+Shift+F", "exec": "fili-mail ctl --pid %pid action forward" },
         { "label": "Add to Agenda", "exec": "fili-mail ctl --pid %pid action add-to-agenda" },
+        { "label": "Add to Note", "exec": "fili-mail ctl --pid %pid action add-to-note" },
+        { "label": "Copy Message Link", "exec": "fili-mail ctl --pid %pid action copy-message-link" },
         { "sep": true },
         { "label": "Archive", "keys": "E", "exec": "fili-mail ctl --pid %pid action archive" },
         { "label": "Move to Trash", "keys": "Delete", "exec": "fili-mail ctl --pid %pid action trash" },

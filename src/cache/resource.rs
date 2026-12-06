@@ -104,8 +104,8 @@ fn put_at(root: &Path, params: &Value, live: &Mutex<bool>) -> Result<Value> {
     }
     let account = account_name(field(params, "accountId")?)?;
     let name = body_name(id)?;
-    let dir =
-        directories(root, &["fili-mail", "resources", &account], true)?.ok_or("cache_unavailable")?;
+    let dir = directories(root, &["fili-mail", "resources", &account], true)?
+        .ok_or("cache_unavailable")?;
     regular(&dir, &name, false)?;
     let mut files = entries(&dir)?;
     if !*live.lock().map_err(|_| "cache_unavailable")? {

@@ -6,10 +6,18 @@ use serde_json::{Value, json};
 /// What the reader offers for a message (`Value::Null`: nothing). `message` is the `message` object of `mail.read`.
 pub fn detect(message: &Value) -> Value {
     let subject = message["summary"]["subject"].as_str().unwrap_or("").trim();
-    let sender = message["summary"]["from"]["display"].as_str().or(message["summary"]["from"]["email"].as_str()).unwrap_or("");
-    if let Some(ics) = message["calendar"].as_str().filter(|t| t.contains("BEGIN:VEVENT")) {
+    let sender = message["summary"]["from"]["display"]
+        .as_str()
+        .or(message["summary"]["from"]["email"].as_str())
+        .unwrap_or("");
+    if let Some(ics) = message["calendar"]
+        .as_str()
+        .filter(|t| t.contains("BEGIN:VEVENT"))
+    {
         let fields = vevent(ics);
-        let method = property(ics, "METHOD").unwrap_or_default().to_ascii_uppercase();
+        let method = property(ics, "METHOD")
+            .unwrap_or_default()
+            .to_ascii_uppercase();
         // a cancellation is not something to add
         if method != "CANCEL" {
             let title = fields.summary.unwrap_or_else(|| subject.to_owned());
@@ -17,20 +25,43 @@ pub fn detect(message: &Value) -> Value {
         }
         return Value::Null;
     }
-    let attached = message["nativeContent"]["attachments"].as_array().into_iter().flatten().find(|a| {
-        let mime = a["mimeType"].as_str().unwrap_or("").to_ascii_lowercase();
-        let name = a["filename"].as_str().unwrap_or("").to_ascii_lowercase();
-        (mime.starts_with("text/calendar") || name.ends_with(".ics")) && !a["attachmentId"].as_str().unwrap_or("").is_empty()
-    });
+    let attached = message["nativeContent"]["attachments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|a| {
+            let mime = a["mimeType"].as_str().unwrap_or("").to_ascii_lowercase();
+            let name = a["filename"].as_str().unwrap_or("").to_ascii_lowercase();
+            (mime.starts_with("text/calendar") || name.ends_with(".ics"))
+                && !a["attachmentId"].as_str().unwrap_or("").is_empty()
+        });
     if let Some(a) = attached {
         return json!({"kind": "file", "title": subject, "start": "", "attachmentId": a["attachmentId"], "filename": a["filename"]});
     }
     // The links of the HTML (vetted by the engine), then the words of the text
-    let mut urls: Vec<String> = message["links"].as_array().into_iter().flatten().filter_map(|l| l["url"].as_str().map(str::to_owned)).collect();
-    let body = message["nativeContent"]["body"]["text"].as_str().unwrap_or("");
-    urls.extend(body.split(|c: char| c.is_whitespace() || "<>\"'()[],;".contains(c)).filter(|w| w.starts_with("https://")).map(|w| w.trim_end_matches(['.', ':', '!', '?']).to_owned()));
-    if let Some((url, service)) = urls.iter().find_map(|u| service_of(u).map(|s| (u.clone(), s))) {
-        let note = if sender.is_empty() { url.clone() } else { format!("{sender}\n{url}") };
+    let mut urls: Vec<String> = message["links"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l["url"].as_str().map(str::to_owned))
+        .collect();
+    let body = message["nativeContent"]["body"]["text"]
+        .as_str()
+        .unwrap_or("");
+    urls.extend(
+        body.split(|c: char| c.is_whitespace() || "<>\"'()[],;".contains(c))
+            .filter(|w| w.starts_with("https://"))
+            .map(|w| w.trim_end_matches(['.', ':', '!', '?']).to_owned()),
+    );
+    if let Some((url, service)) = urls
+        .iter()
+        .find_map(|u| service_of(u).map(|s| (u.clone(), s)))
+    {
+        let note = if sender.is_empty() {
+            url.clone()
+        } else {
+            format!("{sender}\n{url}")
+        };
         return json!({"kind": "meeting", "title": subject, "start": "", "service": service, "url": url, "note": note});
     }
     Value::Null
@@ -70,18 +101,26 @@ fn property(ics: &str, name: &str) -> Option<String> {
 fn value_of(line: &str, name: &str) -> Option<String> {
     let (head, value) = line.split_once(':')?;
     let key = head.split(';').next()?;
-    key.eq_ignore_ascii_case(name).then(|| value.trim().to_owned())
+    key.eq_ignore_ascii_case(name)
+        .then(|| value.trim().to_owned())
 }
 
 fn unescape(s: &str) -> String {
-    s.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+    s.replace("\\n", " ")
+        .replace("\\N", " ")
+        .replace("\\,", ",")
+        .replace("\\;", ";")
+        .replace("\\\\", "\\")
 }
 
 /// The title and the start of the first VEVENT; the start as Agenda reads it: "YYYY-MM-DD" (whole day) or
 /// "YYYY-MM-DDTHH:MM" in local time (a UTC time is converted; a time with a TZID is shown as written)
 fn vevent(ics: &str) -> Fields {
     let mut inside = false;
-    let mut out = Fields { summary: None, start: None };
+    let mut out = Fields {
+        summary: None,
+        start: None,
+    };
     for line in unfold(ics) {
         if line.eq_ignore_ascii_case("BEGIN:VEVENT") {
             inside = true;
@@ -104,14 +143,25 @@ fn vevent(ics: &str) -> Fields {
 }
 
 fn start(v: &str) -> Option<String> {
-    let d = v.get(..8).filter(|d| d.chars().all(|c| c.is_ascii_digit()))?;
+    let d = v
+        .get(..8)
+        .filter(|d| d.chars().all(|c| c.is_ascii_digit()))?;
     let date = format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..8]);
-    let Some(t) = v.get(9..13).filter(|t| v.as_bytes().get(8) == Some(&b'T') && t.chars().all(|c| c.is_ascii_digit())) else {
+    let Some(t) = v
+        .get(9..13)
+        .filter(|t| v.as_bytes().get(8) == Some(&b'T') && t.chars().all(|c| c.is_ascii_digit()))
+    else {
         return Some(date);
     };
     if v.ends_with('Z') {
-        let utc = chrono::NaiveDateTime::parse_from_str(&format!("{date} {t}"), "%Y-%m-%d %H%M").ok()?.and_utc();
-        return Some(utc.with_timezone(&chrono::Local).format("%Y-%m-%dT%H:%M").to_string());
+        let utc = chrono::NaiveDateTime::parse_from_str(&format!("{date} {t}"), "%Y-%m-%d %H%M")
+            .ok()?
+            .and_utc();
+        return Some(
+            utc.with_timezone(&chrono::Local)
+                .format("%Y-%m-%dT%H:%M")
+                .to_string(),
+        );
     }
     Some(format!("{date}T{}:{}", &t[..2], &t[2..]))
 }
@@ -119,41 +169,48 @@ fn start(v: &str) -> Option<String> {
 /// The service of a video conference link (the same hosts as Agenda's join.rs), None for any other link
 fn service_of(url: &str) -> Option<&'static str> {
     let rest = url.split_once("://")?.1;
-    let host = rest.split(['/', '?', '#']).next()?.split(':').next()?.to_lowercase();
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()?
+        .split(':')
+        .next()?
+        .to_lowercase();
     let path = rest[rest.find('/').unwrap_or(rest.len())..].to_lowercase();
     let has = |parts: &[&str]| parts.iter().any(|p| path.contains(p));
     let is = |d: &str| host == d || host.ends_with(&format!(".{d}"));
-    Some(if is("teams.microsoft.com") || is("teams.live.com") || is("teams.microsoft.us") {
-        if !has(&["/l/meetup-join/", "/meet/"]) {
+    Some(
+        if is("teams.microsoft.com") || is("teams.live.com") || is("teams.microsoft.us") {
+            if !has(&["/l/meetup-join/", "/meet/"]) {
+                return None;
+            }
+            "Teams"
+        } else if is("meet.google.com") {
+            if path.len() < 4 {
+                return None;
+            }
+            "Meet"
+        } else if is("zoom.us") || is("zoomgov.com") || is("zoom.com") {
+            if !has(&["/j/", "/my/", "/wc/join/", "/s/"]) {
+                return None;
+            }
+            "Zoom"
+        } else if is("webex.com") {
+            if !has(&["/meet/", "/join", "/j.php", "mtid="]) {
+                return None;
+            }
+            "Webex"
+        } else if is("whereby.com") {
+            "Whereby"
+        } else if is("meet.jit.si") {
+            "Jitsi"
+        } else if is("gotomeet.me") || is("gotomeeting.com") {
+            "GoTo"
+        } else if is("meet.proton.me") {
+            "Proton Meet"
+        } else {
             return None;
-        }
-        "Teams"
-    } else if is("meet.google.com") {
-        if path.len() < 4 {
-            return None;
-        }
-        "Meet"
-    } else if is("zoom.us") || is("zoomgov.com") || is("zoom.com") {
-        if !has(&["/j/", "/my/", "/wc/join/", "/s/"]) {
-            return None;
-        }
-        "Zoom"
-    } else if is("webex.com") {
-        if !has(&["/meet/", "/join", "/j.php", "mtid="]) {
-            return None;
-        }
-        "Webex"
-    } else if is("whereby.com") {
-        "Whereby"
-    } else if is("meet.jit.si") {
-        "Jitsi"
-    } else if is("gotomeet.me") || is("gotomeeting.com") {
-        "GoTo"
-    } else if is("meet.proton.me") {
-        "Proton Meet"
-    } else {
-        return None;
-    })
+        },
+    )
 }
 
 #[cfg(test)]

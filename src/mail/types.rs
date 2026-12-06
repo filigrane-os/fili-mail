@@ -246,7 +246,14 @@ impl TryFrom<&Value> for ListRequest {
     fn try_from(value: &Value) -> Result<Self, Self::Error> {
         let object = params_object(
             value,
-            &["account", "mailbox", "query", "limit", "pageToken", "folder"],
+            &[
+                "account",
+                "mailbox",
+                "query",
+                "limit",
+                "pageToken",
+                "folder",
+            ],
         )?;
         let mailbox = Mailbox::try_from(optional_string(object, "mailbox", "inbox")?.as_str())?;
         let query = optional_string(object, "query", "")?;
@@ -282,14 +289,28 @@ impl TryFrom<&Value> for ReadRequest {
     type Error = &'static str;
 
     fn try_from(value: &Value) -> Result<Self, Self::Error> {
-        let object = params_object(value, &["account", "id", "allowRemoteImages", "remoteImageData", "layout"])?;
+        let object = params_object(
+            value,
+            &[
+                "account",
+                "id",
+                "allowRemoteImages",
+                "remoteImageData",
+                "layout",
+            ],
+        )?;
         let id = object
             .get("id")
             .and_then(Value::as_str)
             .ok_or("invalid_params")?;
-        let data = object.get("remoteImageData").cloned().unwrap_or_else(|| json!({}));
+        let data = object
+            .get("remoteImageData")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
         if !data.is_object()
-            || object.get("allowRemoteImages").is_some_and(|v| !v.is_boolean())
+            || object
+                .get("allowRemoteImages")
+                .is_some_and(|v| !v.is_boolean())
             || object.get("layout").is_some_and(|v| !v.is_boolean())
         {
             return Err("invalid_params");

@@ -37,7 +37,13 @@ impl Message {
 }
 
 fn from_address(from: &Value) -> String {
-    from["email"].as_str().or_else(|| from.as_str()).filter(|a| a.contains('@')).unwrap_or("").trim().to_owned()
+    from["email"]
+        .as_str()
+        .or_else(|| from.as_str())
+        .filter(|a| a.contains('@'))
+        .unwrap_or("")
+        .trim()
+        .to_owned()
 }
 
 #[derive(Default)]
@@ -108,8 +114,14 @@ mod tests {
     #[test]
     fn the_sender_address_is_kept_for_the_icon() {
         let m = Message::unread(&json!({"id":"1","unread":true,"from":{"name":"Shop","email":"hi@shop.example"},"subject":"S"})).unwrap();
-        assert_eq!((m.from.as_str(), m.address.as_str()), ("Shop", "hi@shop.example"));
-        let m = Message::unread(&json!({"id":"2","unread":true,"from":{"name":"No address"},"subject":"S"})).unwrap();
+        assert_eq!(
+            (m.from.as_str(), m.address.as_str()),
+            ("Shop", "hi@shop.example")
+        );
+        let m = Message::unread(
+            &json!({"id":"2","unread":true,"from":{"name":"No address"},"subject":"S"}),
+        )
+        .unwrap();
         assert_eq!(m.address, "");
     }
 

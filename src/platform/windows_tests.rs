@@ -329,7 +329,9 @@ fn windows_lease_child_helper() {
         return;
     };
     let root = PathBuf::from(root);
-    let dir = directories_readonly(&root, &["fili-mail"]).unwrap().unwrap();
+    let dir = directories_readonly(&root, &["fili-mail"])
+        .unwrap()
+        .unwrap();
     let _lease = lock_exclusive(&dir, "lease").unwrap();
     fs::write(root.join("child-ready"), b"ready").unwrap();
     loop {

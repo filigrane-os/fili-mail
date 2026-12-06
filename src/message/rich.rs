@@ -6,13 +6,21 @@ use serde_json::Value;
 const MAX_OUT: usize = 512 * 1024;
 
 fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn plain(node: &Value, out: &mut String) {
     match node["type"].as_str() {
-        Some("text") => out.push_str(&super::html::decode_entities(node["text"].as_str().unwrap_or(""))),
-        _ => node["children"].as_array().into_iter().flatten().for_each(|c| plain(c, out)),
+        Some("text") => out.push_str(&super::html::decode_entities(
+            node["text"].as_str().unwrap_or(""),
+        )),
+        _ => node["children"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .for_each(|c| plain(c, out)),
     }
 }
 
@@ -49,9 +57,20 @@ struct Look {
 
 fn colour(value: &str) -> Option<String> {
     let v = value.trim().to_ascii_lowercase();
-    let hex = v.strip_prefix('#').is_some_and(|h| matches!(h.len(), 3 | 6) && h.bytes().all(|b| b.is_ascii_hexdigit()));
-    let named = !v.is_empty() && v.len() <= 20 && v.bytes().all(|b| b.is_ascii_lowercase()) && !matches!(v.as_str(), "transparent" | "inherit" | "initial" | "currentcolor");
-    let rgb = v.starts_with("rgb(") && v.ends_with(')') && v.bytes().all(|b| b.is_ascii_digit() || b" (),rgb.%".contains(&b));
+    let hex = v
+        .strip_prefix('#')
+        .is_some_and(|h| matches!(h.len(), 3 | 6) && h.bytes().all(|b| b.is_ascii_hexdigit()));
+    let named = !v.is_empty()
+        && v.len() <= 20
+        && v.bytes().all(|b| b.is_ascii_lowercase())
+        && !matches!(
+            v.as_str(),
+            "transparent" | "inherit" | "initial" | "currentcolor"
+        );
+    let rgb = v.starts_with("rgb(")
+        && v.ends_with(')')
+        && v.bytes()
+            .all(|b| b.is_ascii_digit() || b" (),rgb.%".contains(&b));
     (hex || named || rgb).then_some(v)
 }
 
@@ -66,7 +85,11 @@ fn attr<'a>(node: &'a Value, name: &str) -> &'a str {
 }
 
 fn look(node: &Value) -> Look {
-    let mut l = Look { color: colour(attr(node, "color")), background: colour(attr(node, "bgcolor")), ..Look::default() };
+    let mut l = Look {
+        color: colour(attr(node, "color")),
+        background: colour(attr(node, "bgcolor")),
+        ..Look::default()
+    };
     let aligned = |v: &str| match v.trim().to_ascii_lowercase().as_str() {
         "left" => Some("left"),
         "right" => Some("right"),
@@ -76,13 +99,17 @@ fn look(node: &Value) -> Look {
     };
     l.align = aligned(attr(node, "align"));
     for declaration in attr(node, "style").split(';') {
-        let Some((key, value)) = declaration.split_once(':') else { continue };
+        let Some((key, value)) = declaration.split_once(':') else {
+            continue;
+        };
         let value = value.trim();
         match key.trim().to_ascii_lowercase().as_str() {
             "color" => l.color = colour(value).or(l.color),
             "background-color" | "background" => l.background = colour(value).or(l.background),
             "text-align" => l.align = aligned(value).or(l.align),
-            "font-weight" => l.bold = value == "bold" || value.parse::<u32>().is_ok_and(|w| w >= 600),
+            "font-weight" => {
+                l.bold = value == "bold" || value.parse::<u32>().is_ok_and(|w| w >= 600)
+            }
             "font-style" => l.italic = value == "italic",
             "text-decoration" => l.underline = value.contains("underline"),
             _ => {}
@@ -121,7 +148,10 @@ impl Writer<'_> {
         if name == "img" {
             return self.picture(node);
         }
-        if matches!(name.as_str(), "head" | "script" | "style" | "title" | "meta" | "link" | "svg" | "object" | "iframe") {
+        if matches!(
+            name.as_str(),
+            "head" | "script" | "style" | "title" | "meta" | "link" | "svg" | "object" | "iframe"
+        ) {
             return String::new();
         }
         if name == "br" {
@@ -140,7 +170,11 @@ impl Writer<'_> {
         for child in node["children"].as_array().into_iter().flatten() {
             inner.push_str(&self.node(child, pre_children));
         }
-        let shown = !inner.replace("<br>", "").replace("<hr>", "").trim().is_empty()
+        let shown = !inner
+            .replace("<br>", "")
+            .replace("<hr>", "")
+            .trim()
+            .is_empty()
             || inner.contains("<img");
         let look = look(node);
         if shown && name != "a" {
@@ -166,15 +200,38 @@ impl Writer<'_> {
         }
         let block = matches!(
             name.as_str(),
-            "p" | "div" | "section" | "article" | "header" | "footer" | "tr" | "table" | "center" | "td" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "li" | "blockquote"
+            "p" | "div"
+                | "section"
+                | "article"
+                | "header"
+                | "footer"
+                | "tr"
+                | "table"
+                | "center"
+                | "td"
+                | "th"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "li"
+                | "blockquote"
         );
-        if shown && block && let Some(align) = look.align {
+        if shown
+            && block
+            && let Some(align) = look.align
+        {
             inner = format!("<div align=\"{align}\">{inner}</div>");
         }
         let wrap = |tag: &str, inner: &str| format!("<{tag}>{inner}</{tag}>");
         match name.as_str() {
             "a" => match anchor.flatten() {
-                Some(url) if shown => format!("<a href=\"{}\">{inner}</a>", escape(&url).replace('"', "&quot;")),
+                Some(url) if shown => format!(
+                    "<a href=\"{}\">{inner}</a>",
+                    escape(&url).replace('"', "&quot;")
+                ),
                 _ => inner,
             },
             "b" | "strong" if shown => wrap("b", &inner),
@@ -185,7 +242,8 @@ impl Writer<'_> {
             "sub" | "sup" if shown => wrap(&name, &inner),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if shown => wrap(&name, &inner),
             "p" | "ul" | "ol" | "li" | "blockquote" | "pre" if shown => wrap(&name, &inner),
-            "div" | "section" | "article" | "header" | "footer" | "tr" | "table" | "center" | "address" | "figure" | "main" | "aside" | "nav"
+            "div" | "section" | "article" | "header" | "footer" | "tr" | "table" | "center"
+            | "address" | "figure" | "main" | "aside" | "nav"
                 if shown =>
             {
                 format!("{inner}<br>")
@@ -197,24 +255,38 @@ impl Writer<'_> {
 
     /// A picture: only a stored data: image is drawn (remote ones arrive as data once the reader allowed them).
     fn picture(&mut self, node: &Value) -> String {
-        let Some((url, w, h)) = (self.store)(attr(node, "src")) else { return String::new() };
-        let wanted = attr(node, "width").trim_end_matches("px").parse::<u32>().ok().filter(|w| *w > 0).unwrap_or(w);
+        let Some((url, w, h)) = (self.store)(attr(node, "src")) else {
+            return String::new();
+        };
+        let wanted = attr(node, "width")
+            .trim_end_matches("px")
+            .parse::<u32>()
+            .ok()
+            .filter(|w| *w > 0)
+            .unwrap_or(w);
         let width = wanted.min(MAX_WIDTH);
         let height = (u64::from(h) * u64::from(width) / u64::from(w.max(1))).max(1);
-        format!("<img src=\"{}\" width=\"{width}\" height=\"{height}\">", escape(&url).replace('"', "&quot;"))
+        format!(
+            "<img src=\"{}\" width=\"{width}\" height=\"{height}\">",
+            escape(&url).replace('"', "&quot;")
+        )
     }
 
     /// First unused vetted link whose text is `text`.
     fn link(&mut self, text: &str) -> Option<String> {
-        let i = self
-            .links
-            .iter()
-            .enumerate()
-            .position(|(i, l)| !self.used[i] && l["text"].as_str().is_some_and(|t| collapse(t).trim() == text))?;
+        let i = self.links.iter().enumerate().position(|(i, l)| {
+            !self.used[i]
+                && l["text"]
+                    .as_str()
+                    .is_some_and(|t| collapse(t).trim() == text)
+        })?;
         self.used[i] = true;
         let url = self.links[i]["url"].as_str()?;
         let lower = url.trim_start().to_ascii_lowercase();
-        (lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")).then(|| url.trim().to_owned())
+        (lower.starts_with("https://")
+            || lower.starts_with("http://")
+            || lower.starts_with("mailto:"))
+        .then(|| url.trim().to_owned())
     }
 }
 
@@ -222,14 +294,26 @@ impl Writer<'_> {
 /// Empty when the document shows nothing.
 pub fn rich_text(render: &Value, links: &Value, store: Store<'_>) -> String {
     let links = links.as_array().map_or(&[][..], Vec::as_slice);
-    let mut writer = Writer { store, links, used: vec![false; links.len()], out_len: 0 };
+    let mut writer = Writer {
+        store,
+        links,
+        used: vec![false; links.len()],
+        out_len: 0,
+    };
     let mut html = writer.node(&render["document"], false);
     // Runs of line breaks (empty layout cells) shrink to one blank line
     while html.contains("<br><br><br>") {
         html = html.replace("<br><br><br>", "<br><br>");
     }
-    let html = html.trim_start_matches(|c: char| c == ' ').trim_start_matches("<br>").to_owned();
-    if html.replace("<br>", "").trim().is_empty() { String::new() } else { html }
+    let html = html
+        .trim_start_matches(|c: char| c == ' ')
+        .trim_start_matches("<br>")
+        .to_owned();
+    if html.replace("<br>", "").trim().is_empty() {
+        String::new()
+    } else {
+        html
+    }
 }
 
 #[cfg(test)]
@@ -247,7 +331,10 @@ mod tests {
     #[test]
     fn keeps_basic_formatting_and_decodes_entities() {
         let doc = json!({"document": {"type":"root","children":[el("p",vec![tx("It&#39;s "),el("strong",vec![tx("bold")])])]}});
-        assert_eq!(rich_text(&doc, &json!([]), &|_| None), "<p>It's <b>bold</b></p>");
+        assert_eq!(
+            rich_text(&doc, &json!([]), &|_| None),
+            "<p>It's <b>bold</b></p>"
+        );
     }
 
     #[test]
@@ -270,7 +357,10 @@ mod tests {
             el("p",vec![el("a",vec![tx("Open")]),tx(" "),el("a",vec![tx("Evil")])])]}});
         let links = json!([{"text":"Open","url":"https://example.org/a?x=1&y=2"},{"text":"Evil","url":"javascript:alert(1)"}]);
         let out = rich_text(&doc, &links, &|_| None);
-        assert!(out.contains("<a href=\"https://example.org/a?x=1&amp;y=2\">Open</a>"), "{out}");
+        assert!(
+            out.contains("<a href=\"https://example.org/a?x=1&amp;y=2\">Open</a>"),
+            "{out}"
+        );
         assert!(!out.contains("javascript"), "{out}");
         assert!(out.contains("Evil"), "{out}");
     }
@@ -279,8 +369,15 @@ mod tests {
     fn colors_and_alignment_are_validated() {
         let mut p = el("p", vec![tx("hi")]);
         p["attrs"] = json!([{"name":"style","value":"color:#ff0000; text-align:center; background-color:expression(alert(1))"}]);
-        let out = rich_text(&json!({"document": {"type":"root","children":[p]}}), &json!([]), &|_| None);
-        assert!(out.contains("color:#ff0000;") && out.contains("align=\"center\""), "{out}");
+        let out = rich_text(
+            &json!({"document": {"type":"root","children":[p]}}),
+            &json!([]),
+            &|_| None,
+        );
+        assert!(
+            out.contains("color:#ff0000;") && out.contains("align=\"center\""),
+            "{out}"
+        );
         assert!(!out.contains("expression"), "{out}");
     }
 
@@ -289,8 +386,13 @@ mod tests {
         let mut img = el("img", vec![]);
         img["attrs"] = json!([{"name":"src","value":"data:image/png;base64,AAAA"},{"name":"width","value":"1200"}]);
         let doc = json!({"document": {"type":"root","children":[el("p",vec![img])]}});
-        let out = rich_text(&doc, &json!([]), &|_| Some(("file:///c/a.png".into(), 1200, 600)));
-        assert!(out.contains("<img src=\"file:///c/a.png\" width=\"560\" height=\"280\">"), "{out}");
+        let out = rich_text(&doc, &json!([]), &|_| {
+            Some(("file:///c/a.png".into(), 1200, 600))
+        });
+        assert!(
+            out.contains("<img src=\"file:///c/a.png\" width=\"560\" height=\"280\">"),
+            "{out}"
+        );
         // Not a stored picture: nothing is drawn
         assert_eq!(rich_text(&doc, &json!([]), &|_| None), "");
     }

@@ -42,12 +42,17 @@ pub fn shown(key: &str, global: &str, user: &str, args: &[String]) -> bool {
             None
         }
     });
-    flag.or_else(|| setting(user, key)).or_else(|| setting(global, key)).unwrap_or(true)
+    flag.or_else(|| setting(user, key))
+        .or_else(|| setting(global, key))
+        .unwrap_or(true)
 }
 
 /// A `mailto:` link given on the command line (the desktop's mail handler): it opens a new message.
 pub fn is_mailto(arg: &str) -> bool {
-    arg.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("mailto:")) && arg.len() <= 4000 && !arg.chars().any(char::is_control)
+    arg.get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("mailto:"))
+        && arg.len() <= 4000
+        && !arg.chars().any(char::is_control)
 }
 
 /// What a window command line asks for: a new message from a `mailto:` link and/or with files attached
@@ -64,8 +69,15 @@ impl Compose {
     }
     /// The form the window reads (ctl verb `compose`, $FILI_MAILTO at start): `compose:{"mailto":…,"files":[…]}`
     pub fn to_command(&self) -> String {
-        let files: Vec<String> = self.files.iter().map(|f| f.to_string_lossy().into_owned()).collect();
-        format!("compose:{}", serde_json::json!({ "mailto": self.mailto.clone().unwrap_or_default(), "files": files }))
+        let files: Vec<String> = self
+            .files
+            .iter()
+            .map(|f| f.to_string_lossy().into_owned())
+            .collect();
+        format!(
+            "compose:{}",
+            serde_json::json!({ "mailto": self.mailto.clone().unwrap_or_default(), "files": files })
+        )
     }
 }
 
@@ -98,7 +110,10 @@ pub fn attachable(path: &std::path::Path) -> bool {
 
 /// The window flags of the command line (`fili-mail --no-header`): they open the window like no argument does.
 pub fn is_flag(arg: &str) -> bool {
-    matches!(arg, "--header" | "--no-header" | "--footer" | "--no-footer" | "--attention" | "--no-attention")
+    matches!(
+        arg,
+        "--header" | "--no-header" | "--footer" | "--no-footer" | "--attention" | "--no-attention"
+    )
 }
 
 /// Incidents (src/logs.rs): a crash or a QML error is recorded and reported to the user, unless `[debug] incidents = "off"`
@@ -130,7 +145,9 @@ pub fn config_dir() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
+        });
     base.join("filigrane")
 }
 
@@ -146,8 +163,12 @@ mod tests {
     #[test]
     fn incidents_are_on_unless_the_debug_section_turns_them_off() {
         assert!(super::incidents_setting(""));
-        assert!(super::incidents_setting("incidents = \"off\"\n[window]\nfooter = false"));
-        assert!(!super::incidents_setting("[debug]\nincidents = \"off\" # quiet\n"));
+        assert!(super::incidents_setting(
+            "incidents = \"off\"\n[window]\nfooter = false"
+        ));
+        assert!(!super::incidents_setting(
+            "[debug]\nincidents = \"off\" # quiet\n"
+        ));
         assert!(super::incidents_setting("[debug]\nincidents = \"on\""));
     }
 
@@ -159,11 +180,31 @@ mod tests {
         let flag = |f: &str| vec!["fili-mail".to_string(), f.to_string()];
         assert!(shown("header", "", "", &none));
         assert!(!shown("header", "[window]\nheader = false\n", "", &none));
-        assert!(shown("header", "[window]\nheader = false\n", "[window]\nheader = true # on\n", &none));
-        assert!(shown("header", "[window]\nheader = false\n", "", &flag("--header")));
-        assert!(!shown("header", "", "[window]\nheader = true\n", &flag("--no-header")));
+        assert!(shown(
+            "header",
+            "[window]\nheader = false\n",
+            "[window]\nheader = true # on\n",
+            &none
+        ));
+        assert!(shown(
+            "header",
+            "[window]\nheader = false\n",
+            "",
+            &flag("--header")
+        ));
+        assert!(!shown(
+            "header",
+            "",
+            "[window]\nheader = true\n",
+            &flag("--no-header")
+        ));
         assert!(shown("header", "[window]\nheader = maybe\n", "", &none));
-        assert!(!shown("header", "[window]\nheader = \"false\"\n", "", &none));
+        assert!(!shown(
+            "header",
+            "[window]\nheader = \"false\"\n",
+            "",
+            &none
+        ));
     }
 
     #[test]
@@ -172,13 +213,23 @@ mod tests {
         assert!(!shown("footer", "[window]\nfooter = false\n", "", &none));
         assert!(shown("header", "[window]\nfooter = false\n", "", &none));
         assert!(!shown("footer", "", "", &["--no-footer".to_string()]));
-        assert!(shown("footer", "[window]\nfooter = false\n", "", &["--footer".to_string()]));
+        assert!(shown(
+            "footer",
+            "[window]\nfooter = false\n",
+            "",
+            &["--footer".to_string()]
+        ));
     }
 
     #[test]
     fn only_the_window_section_counts() {
         assert!(shown("header", "[theme]\nheader = false\n", "", &[]));
-        assert!(!shown("header", "[theme]\nx = 1\n[window]\nheader = false\n[other]\n", "", &[]));
+        assert!(!shown(
+            "header",
+            "[theme]\nx = 1\n[window]\nheader = false\n[other]\n",
+            "",
+            &[]
+        ));
     }
 
     #[test]
@@ -192,19 +243,47 @@ mod tests {
         let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let cwd = std::path::Path::new("/home/ana");
         assert_eq!(window_args(&a(&[]), cwd), Some(Compose::default()));
-        let c = window_args(&a(&["--no-header", "--attach", "doc.pdf", "--attach=/tmp/b.png", "mailto:x@example.org"]), cwd).unwrap();
-        assert_eq!(c.files, vec![PathBuf::from("/home/ana/doc.pdf"), PathBuf::from("/tmp/b.png")]);
+        let c = window_args(
+            &a(&[
+                "--no-header",
+                "--attach",
+                "doc.pdf",
+                "--attach=/tmp/b.png",
+                "mailto:x@example.org",
+            ]),
+            cwd,
+        )
+        .unwrap();
+        assert_eq!(
+            c.files,
+            vec![
+                PathBuf::from("/home/ana/doc.pdf"),
+                PathBuf::from("/tmp/b.png")
+            ]
+        );
         assert_eq!(c.mailto.as_deref(), Some("mailto:x@example.org"));
-        assert!(c.to_command().starts_with("compose:{") && c.to_command().contains("/home/ana/doc.pdf"));
+        assert!(
+            c.to_command().starts_with("compose:{") && c.to_command().contains("/home/ana/doc.pdf")
+        );
         assert_eq!(window_args(&a(&["--attach"]), cwd), None);
         assert_eq!(window_args(&a(&["list"]), cwd), None);
-        assert!(!attachable(std::path::Path::new("/nonexistent/x")) && !attachable(std::path::Path::new("/tmp")));
+        assert!(
+            !attachable(std::path::Path::new("/nonexistent/x"))
+                && !attachable(std::path::Path::new("/tmp"))
+        );
     }
 
     #[test]
     fn mailto_links_are_recognised() {
         assert!(is_mailto("mailto:a@example.org?subject=Hi") && is_mailto("MAILTO:a@example.org"));
-        assert!(!is_mailto("https://example.org") && !is_mailto("mailto") && !is_mailto("mailto:a
-b") && !is_mailto("é"));
+        assert!(
+            !is_mailto("https://example.org")
+                && !is_mailto("mailto")
+                && !is_mailto(
+                    "mailto:a
+b"
+                )
+                && !is_mailto("é")
+        );
     }
 }

@@ -39,7 +39,11 @@ fn people(value: &Value) -> Vec<(String, String)> {
 impl Message {
     pub fn from_row(row: &Value) -> Option<Self> {
         let id = row["id"].as_str().filter(|id| !id.is_empty())?.to_owned();
-        let key = row["messageId"].as_str().filter(|k| !k.is_empty()).unwrap_or(&id).to_owned();
+        let key = row["messageId"]
+            .as_str()
+            .filter(|k| !k.is_empty())
+            .unwrap_or(&id)
+            .to_owned();
         let date = row["date"]
             .as_str()
             .and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok())
@@ -65,7 +69,10 @@ impl Message {
 
 fn text_matches(op: &str, text: &str, value: &str) -> bool {
     if op == "matches" {
-        return regex::RegexBuilder::new(value).case_insensitive(true).build().is_ok_and(|r| r.is_match(text));
+        return regex::RegexBuilder::new(value)
+            .case_insensitive(true)
+            .build()
+            .is_ok_and(|r| r.is_match(text));
     }
     let (text, value) = (text.to_lowercase(), value.trim().to_lowercase());
     match op {
@@ -80,15 +87,23 @@ fn text_matches(op: &str, text: &str, value: &str) -> bool {
 fn condition(c: &Condition, m: &Message) -> Option<bool> {
     let op = c.operator();
     let addresses = |lists: &[&Vec<(String, String)>]| {
-        lists.iter().flat_map(|l| l.iter()).any(|(name, email)| match op {
-            // example.org also covers mail.example.org, never evilexample.org
-            "domain" => {
-                let wanted = c.value.trim().trim_start_matches('@').to_lowercase();
-                email.to_lowercase().rsplit_once('@').is_some_and(|(_, host)| host == wanted || host.ends_with(&format!(".{wanted}")))
-            }
-            "contains" => text_matches(op, name, &c.value) || text_matches(op, email, &c.value),
-            _ => text_matches(op, email, &c.value),
-        })
+        lists
+            .iter()
+            .flat_map(|l| l.iter())
+            .any(|(name, email)| match op {
+                // example.org also covers mail.example.org, never evilexample.org
+                "domain" => {
+                    let wanted = c.value.trim().trim_start_matches('@').to_lowercase();
+                    email
+                        .to_lowercase()
+                        .rsplit_once('@')
+                        .is_some_and(|(_, host)| {
+                            host == wanted || host.ends_with(&format!(".{wanted}"))
+                        })
+                }
+                "contains" => text_matches(op, name, &c.value) || text_matches(op, email, &c.value),
+                _ => text_matches(op, email, &c.value),
+            })
     };
     let flag = |present: bool| present == (c.value == "true");
     Some(match c.field.as_str() {
@@ -103,7 +118,11 @@ fn condition(c: &Condition, m: &Message) -> Option<bool> {
         "starred" => flag(m.starred),
         "size" => {
             let limit = size_bytes(&c.value).unwrap_or(0);
-            if op == "smaller" { m.size < limit } else { m.size > limit }
+            if op == "smaller" {
+                m.size < limit
+            } else {
+                m.size > limit
+            }
         }
         _ => false,
     })
@@ -179,7 +198,11 @@ pub fn due(filter: &Filter, m: &Message, track: &Track) -> Option<u64> {
     match filter.after.as_str() {
         "read" if m.unread => None,
         "read" => track.read_since.map(|at| {
-            let start = if filter.existing && track.found_read && m.date > 0 { m.date.min(at) } else { at };
+            let start = if filter.existing && track.found_read && m.date > 0 {
+                m.date.min(at)
+            } else {
+                at
+            };
             start + delay
         }),
         _ if delay == 0 => Some(0),
@@ -204,17 +227,31 @@ impl Step<'_> {
 }
 
 /// The filters in their order, message by message.
-pub fn plan<'a>(filters: &'a [Filter], account: &str, messages: &[Message], tracks: &Tracks, now: u64) -> Vec<Step<'a>> {
+pub fn plan<'a>(
+    filters: &'a [Filter],
+    account: &str,
+    messages: &[Message],
+    tracks: &Tracks,
+    now: u64,
+) -> Vec<Step<'a>> {
     let mut steps = Vec::new();
     for (index, m) in messages.iter().enumerate() {
         let none = Track::default();
         let track = tracks.get(&m.key).unwrap_or(&none);
-        for filter in filters.iter().filter(|f| f.enabled && f.applies_to(account)) {
+        for filter in filters
+            .iter()
+            .filter(|f| f.enabled && f.applies_to(account))
+        {
             if matches(filter, m) != Some(true) {
                 continue;
             }
-            if !track.done.contains(&filter.revision()) && due(filter, m, track).is_some_and(|at| at <= now) {
-                steps.push(Step { filter, message: index });
+            if !track.done.contains(&filter.revision())
+                && due(filter, m, track).is_some_and(|at| at <= now)
+            {
+                steps.push(Step {
+                    filter,
+                    message: index,
+                });
                 if filter.actions.iter().any(Action::relocates) {
                     break;
                 }
@@ -250,8 +287,14 @@ mod tests {
     fn a_domain_is_not_a_suffix_of_text() {
         let f = filter();
         assert_eq!(matches(&f, &message("a@news.example", false)), Some(true));
-        assert_eq!(matches(&f, &message("a@mail.news.example", false)), Some(true));
-        assert_eq!(matches(&f, &message("a@evilnews.example", false)), Some(false));
+        assert_eq!(
+            matches(&f, &message("a@mail.news.example", false)),
+            Some(true)
+        );
+        assert_eq!(
+            matches(&f, &message("a@evilnews.example", false)),
+            Some(false)
+        );
     }
 
     #[test]
@@ -265,7 +308,10 @@ mod tests {
         assert!(plan(&filters, "a", &unread, &tracks, start + 30 * DAY).is_empty());
         observe(&mut tracks, &read, start);
         assert!(plan(&filters, "a", &read, &tracks, start + 6 * DAY).is_empty());
-        assert_eq!(plan(&filters, "a", &read, &tracks, start + 7 * DAY).len(), 1);
+        assert_eq!(
+            plan(&filters, "a", &read, &tracks, start + 7 * DAY).len(),
+            1
+        );
         observe(&mut tracks, &unread, start + 2 * DAY);
         observe(&mut tracks, &read, start + 3 * DAY);
         assert!(plan(&filters, "a", &read, &tracks, start + 7 * DAY).is_empty());
@@ -279,9 +325,28 @@ mod tests {
         let mut tracks = Tracks::new();
         observe(&mut tracks, &messages, u64::MAX / 2);
         tracks.get_mut("1:INBOX").unwrap().done.insert(f.revision());
-        assert!(plan(std::slice::from_ref(&f), "a", &messages, &tracks, u64::MAX / 2).is_empty());
+        assert!(
+            plan(
+                std::slice::from_ref(&f),
+                "a",
+                &messages,
+                &tracks,
+                u64::MAX / 2
+            )
+            .is_empty()
+        );
         f.delay = "1d".into();
-        assert_eq!(plan(std::slice::from_ref(&f), "a", &messages, &tracks, u64::MAX / 2).len(), 1);
+        assert_eq!(
+            plan(
+                std::slice::from_ref(&f),
+                "a",
+                &messages,
+                &tracks,
+                u64::MAX / 2
+            )
+            .len(),
+            1
+        );
     }
 
     #[test]
@@ -294,13 +359,25 @@ mod tests {
         // By default the week starts at the first sight
         assert!(plan(std::slice::from_ref(&f), "a", &messages, &tracks, now + DAY).is_empty());
         f.existing = true;
-        assert_eq!(plan(std::slice::from_ref(&f), "a", &messages, &tracks, now).len(), 1);
+        assert_eq!(
+            plan(std::slice::from_ref(&f), "a", &messages, &tracks, now).len(),
+            1
+        );
         // A message read since stays on the delay that follows its reading
         let unread = [message("a@news.example", true)];
         let mut later = Tracks::new();
         observe(&mut later, &unread, now);
         observe(&mut later, &messages, now + DAY);
-        assert!(plan(std::slice::from_ref(&f), "a", &messages, &later, now + 2 * DAY).is_empty());
+        assert!(
+            plan(
+                std::slice::from_ref(&f),
+                "a",
+                &messages,
+                &later,
+                now + 2 * DAY
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -308,7 +385,10 @@ mod tests {
         let mut first = filter();
         first.delay.clear();
         first.after = "arrival".into();
-        first.actions = vec![Action { kind: "star".into(), to: String::new() }];
+        first.actions = vec![Action {
+            kind: "star".into(),
+            to: String::new(),
+        }];
         let mut second = first.clone();
         second.id = "f2".into();
         let messages = [message("a@news.example", true)];
@@ -320,19 +400,34 @@ mod tests {
         assert_eq!(plan(&stopping, "a", &messages, &tracks, 1).len(), 1);
         first.accounts = vec!["other".into()];
         assert!(plan(std::slice::from_ref(&first), "a", &messages, &tracks, 1).is_empty());
-        second.unless = vec![Condition { field: "subject".into(), op: String::new(), value: "DIGEST".into() }];
+        second.unless = vec![Condition {
+            field: "subject".into(),
+            op: String::new(),
+            value: "DIGEST".into(),
+        }];
         assert_eq!(matches(&second, &messages[0]), Some(false));
         second.matching = "any".into();
         second.unless.clear();
-        second.when.push(Condition { field: "subject".into(), op: "is".into(), value: "nope".into() });
+        second.when.push(Condition {
+            field: "subject".into(),
+            op: "is".into(),
+            value: "nope".into(),
+        });
         assert_eq!(matches(&second, &messages[0]), Some(true));
     }
 
     #[test]
     fn the_body_is_only_asked_for_when_it_decides() {
         let mut f = filter();
-        f.when.push(Condition { field: "body".into(), op: String::new(), value: "invoice".into() });
-        assert_eq!(matches(&f, &message("a@elsewhere.example", false)), Some(false));
+        f.when.push(Condition {
+            field: "body".into(),
+            op: String::new(),
+            value: "invoice".into(),
+        });
+        assert_eq!(
+            matches(&f, &message("a@elsewhere.example", false)),
+            Some(false)
+        );
         let mut m = message("a@news.example", false);
         assert_eq!(matches(&f, &m), None);
         m.body = Some("Your INVOICE".into());
@@ -342,8 +437,20 @@ mod tests {
     #[test]
     fn the_relocation_comes_last() {
         let mut f = filter();
-        f.actions.push(Action { kind: "read".into(), to: String::new() });
-        let step = Step { filter: &f, message: 0 };
-        assert_eq!(step.actions().iter().map(|a| a.kind.as_str()).collect::<Vec<_>>(), ["read", "move"]);
+        f.actions.push(Action {
+            kind: "read".into(),
+            to: String::new(),
+        });
+        let step = Step {
+            filter: &f,
+            message: 0,
+        };
+        assert_eq!(
+            step.actions()
+                .iter()
+                .map(|a| a.kind.as_str())
+                .collect::<Vec<_>>(),
+            ["read", "move"]
+        );
     }
 }

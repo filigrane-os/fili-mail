@@ -39,6 +39,7 @@ launch). Kept from release to release to spot a version that gets heavier.
 
 | Version | Window RAM (RSS) | Window CPU | Daemon RAM (RSS) | Daemon CPU |
 |---------|------------------|------------|------------------|------------|
+| 1.15.0  | 233 MB           | 0.2 %      | 64 MB            | < 0.1 %    |
 | 1.11.0  | 189 MB           | 0.4 %      | 23 MB            | 0.3 %      |
 | 1.10.0  | 153 MB           | < 0.1 %    | 35 MB            | < 0.1 %    |
 | 1.9.0   | 160 MB           | 1.5 %      | 61 MB            | 1.6 %      |

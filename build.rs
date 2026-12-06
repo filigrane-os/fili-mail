@@ -13,9 +13,15 @@ fn main() {
         println!("cargo::rustc-env=FILI_UI_THEME_QML={p}");
     }
     // Version of the About card: tag or commit of the repository (absent outside a repository)
-    if let Ok(o) = std::process::Command::new("git").args(["describe", "--tags", "--always", "--dirty"]).output() {
+    if let Ok(o) = std::process::Command::new("git")
+        .args(["describe", "--tags", "--always", "--dirty"])
+        .output()
+    {
         if o.status.success() {
-            println!("cargo:rustc-env=FILI_MAIL_GIT={}", String::from_utf8_lossy(&o.stdout).trim());
+            println!(
+                "cargo:rustc-env=FILI_MAIL_GIT={}",
+                String::from_utf8_lossy(&o.stdout).trim()
+            );
         }
     }
     let builder = CxxQtBuilder::new_qml_module(
@@ -50,11 +56,17 @@ fn main() {
     .qt_module("Quick")
     .files(["src/gui/bridge.rs"])
     // HtmlView (Fili.Html): HTML mail laid out by litehtml, painted by QPainter
-    .cpp_files(["src/gui/html/htmlview.h", "src/gui/html/htmlview.cpp", "src/gui/html/container.cpp"]);
+    .cpp_files([
+        "src/gui/html/htmlview.h",
+        "src/gui/html/htmlview.cpp",
+        "src/gui/html/container.cpp",
+    ]);
     // SAFETY: only include directories are added to cxx-qt's own C++ build
     let builder = unsafe {
         builder.cc_builder(|cc| {
-            cc.include("third_party/litehtml/include").include("third_party/litehtml/include/litehtml").flag_if_supported("-std=c++17");
+            cc.include("third_party/litehtml/include")
+                .include("third_party/litehtml/include/litehtml")
+                .flag_if_supported("-std=c++17");
         })
     };
     builder.build();

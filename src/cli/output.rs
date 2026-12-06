@@ -91,11 +91,17 @@ fn safe(text: &str) -> String {
 
 // Like `safe`, but keeps line breaks (message bodies)
 fn safe_body(text: &str) -> String {
-    text.lines().map(|l| safe(l.trim_end()).replace("\\|", "|")).collect::<Vec<_>>().join("\n")
+    text.lines()
+        .map(|l| safe(l.trim_end()).replace("\\|", "|"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn who(value: &Value) -> String {
-    let name = value["display"].as_str().or(value["name"].as_str()).unwrap_or("");
+    let name = value["display"]
+        .as_str()
+        .or(value["name"].as_str())
+        .unwrap_or("");
     let email = value["email"].as_str().unwrap_or("");
     match (name.is_empty(), email.is_empty()) {
         (false, false) if name != email => format!("{name} <{email}>"),
@@ -105,12 +111,18 @@ fn who(value: &Value) -> String {
 }
 
 fn people(value: &Value) -> String {
-    value.as_array().map(|a| a.iter().map(who).collect::<Vec<_>>().join(", ")).unwrap_or_default()
+    value
+        .as_array()
+        .map(|a| a.iter().map(who).collect::<Vec<_>>().join(", "))
+        .unwrap_or_default()
 }
 
 // One line per message: id, date, flags, sender, subject (what a person or an agent needs to pick a mail)
 fn compact_list(object: &serde_json::Map<String, Value>) -> String {
-    let messages = object["messages"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let messages = object["messages"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
     let mut out = format!(
         "{} - {} message(s) shown, about {} in all\n",
         safe(&cell(&object["mailbox"])),
@@ -118,8 +130,19 @@ fn compact_list(object: &serde_json::Map<String, Value>) -> String {
         cell(&object["estimate"])
     );
     for m in messages {
-        let flag = |on: &Value, c: &str| if on == &Value::Bool(true) { c.to_string() } else { "-".to_string() };
-        let flags = format!("{}{}{}", flag(&m["unread"], "U"), flag(&m["starred"], "*"), flag(&m["hasAttachment"], "@"));
+        let flag = |on: &Value, c: &str| {
+            if on == &Value::Bool(true) {
+                c.to_string()
+            } else {
+                "-".to_string()
+            }
+        };
+        let flags = format!(
+            "{}{}{}",
+            flag(&m["unread"], "U"),
+            flag(&m["starred"], "*"),
+            flag(&m["hasAttachment"], "@")
+        );
         let sender = who(&m["from"]);
         out.push_str(&format!(
             "{}  {}  {}  {}  {}\n",
@@ -141,8 +164,14 @@ fn compact_list(object: &serde_json::Map<String, Value>) -> String {
 fn compact_message(object: &serde_json::Map<String, Value>) -> Option<String> {
     let message = object.get("message")?;
     let summary = message.get("summary")?;
-    let body = message["nativeContent"]["body"]["text"].as_str().unwrap_or("");
-    let collapsed = body.split('\n').map(str::trim_end).collect::<Vec<_>>().join("\n");
+    let body = message["nativeContent"]["body"]["text"]
+        .as_str()
+        .unwrap_or("");
+    let collapsed = body
+        .split('\n')
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n");
     let mut text = String::new();
     let mut blank = 0;
     for line in collapsed.lines() {
@@ -169,7 +198,11 @@ fn compact_message(object: &serde_json::Map<String, Value>) -> Option<String> {
     if !cc.is_empty() {
         out.push_str(&format!("Cc: {}\n", safe(&cc)));
     }
-    out.push_str(&format!("Date: {}\nSubject: {}\n", safe(&cell(&summary["fullTime"])), safe(&cell(&summary["subject"]))));
+    out.push_str(&format!(
+        "Date: {}\nSubject: {}\n",
+        safe(&cell(&summary["fullTime"])),
+        safe(&cell(&summary["subject"]))
+    ));
     let attachments = message["attachments"].as_array().map(Vec::len).unwrap_or(0);
     if attachments > 0 {
         out.push_str(&format!("Attachments: {attachments}\n"));
@@ -178,7 +211,9 @@ fn compact_message(object: &serde_json::Map<String, Value>) -> Option<String> {
     out.push_str(&safe_body(&shown));
     out.push('\n');
     if total > LIMIT {
-        out.push_str(&format!("[truncated: {LIMIT} of {total} characters; --json has everything]\n"));
+        out.push_str(&format!(
+            "[truncated: {LIMIT} of {total} characters; --json has everything]\n"
+        ));
     }
     Some(out)
 }
@@ -250,10 +285,15 @@ fn pretty(value: &Value) -> String {
                 pretty(&object["accounts"])
             )
         }
-        Value::Object(object) if object.get("messages").is_some_and(Value::is_array) && object.contains_key("mailbox") => {
+        Value::Object(object)
+            if object.get("messages").is_some_and(Value::is_array)
+                && object.contains_key("mailbox") =>
+        {
             compact_list(object)
         }
-        Value::Object(object) if compact_message(object).is_some() => compact_message(object).unwrap(),
+        Value::Object(object) if compact_message(object).is_some() => {
+            compact_message(object).unwrap()
+        }
         Value::Object(object) => table(
             vec!["Field".into(), "Value".into()],
             object
