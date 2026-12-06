@@ -12,6 +12,8 @@ use std::{future::Future, path::Path, pin::Pin};
 
 /// How far into an inbox a pass or a preview looks when nothing says otherwise
 pub const DEPTH: usize = 500;
+/// The pass that follows an edit of the filters looks further back: a filter may be meant for the old mail
+pub const DEPTH_EDITED: usize = 2000;
 
 /// Replace a file atomically, readable by its owner only (addresses and subjects end up in these).
 fn write_private(path: &Path, text: &str) -> Result<(), &'static str> {

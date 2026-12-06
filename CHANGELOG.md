@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.14.0
+
+- **Filters** (Mailbox > Filters…, Ctrl+Alt+F): rules that sort the Inbox by themselves. Conditions on the sender, recipients,
+  subject, text, attachment, size, unread and starred, with exceptions and "all / any"; actions: move to a folder, add or remove
+  a label, archive, trash, spam, read, unread, star. A filter can act at once, a delay after the message arrives, or a delay
+  after you read it ("this sender goes to Newsletters a week after I read it"), and can include the old mail already read.
+- The daemon applies them in the background (on new mail, every 10 minutes, deeper every hour and after an edit). Gmail and
+  IMAP (Proton Bridge folders and labels included) move and label; JMAP and Microsoft 365 answer "not supported" for those two.
+  Nothing is ever sent, forwarded or deleted for good.
+- "Filter Messages From This Sender…" in the context menu; "Describe a filter to Lia…" in the window, and `fili-mail filters`
+  (schema, list, folders, preview, add, remove, enable, run, log) for Lia and scripts, with a preview before anything is saved.
+- IMAP: `imap.copy` (labels of Proton Bridge).
+- fili-ui 0.21.0 (`FiliDivider`, taller `FiliSelect` that closes on an outside click).
+
 ## 1.13.3
 
 - A window that needs you also tells the compositor: niri marks it urgent and its icon in the taskbar takes the accent.

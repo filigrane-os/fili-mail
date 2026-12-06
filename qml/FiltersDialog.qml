@@ -119,12 +119,12 @@ FiliDialog {
 
     // Draft of the form, from a saved filter or blank
     function blank() {
-        return { id: "", name: "", enabled: true, account: "", accountsRaw: [], match: "all", timing: "now", amount: "7", unit: "d", stop: false,
+        return { id: "", name: "", enabled: true, account: "", accountsRaw: [], match: "all", timing: "now", amount: "7", unit: "d", stop: false, existing: false,
             when: [{ field: "from", op: "contains", value: "" }], unless: [], actions: [{ kind: "move", to: "" }] };
     }
     function fromFilter(f) {
         const d = blank();
-        d.id = f.id; d.name = f.name; d.enabled = f.enabled; d.match = f.match || "all"; d.stop = f.stop === true;
+        d.id = f.id; d.name = f.name; d.enabled = f.enabled; d.match = f.match || "all"; d.stop = f.stop === true; d.existing = f.existing === true;
         d.accountsRaw = f.accounts || [];
         d.account = d.accountsRaw.length === 1 ? d.accountsRaw[0] : d.accountsRaw.length > 1 ? "*" : "";
         const m = /^(\d+)([mhdw])$/.exec(f.delay || "");
@@ -142,7 +142,7 @@ FiliDialog {
     }
     function toFilter() {
         const d = draft;
-        const f = { name: d.name.trim(), enabled: d.enabled, match: d.match, stop: d.stop,
+        const f = { name: d.name.trim(), enabled: d.enabled, match: d.match, stop: d.stop, existing: d.timing === "read" && d.existing,
             when: d.when.map(cleanCondition), actions: d.actions.map(a => a.to.trim() !== "" ? { "do": a.kind, to: a.to.trim() } : { "do": a.kind }) };
         if (d.unless.length > 0) f.unless = d.unless.map(cleanCondition);
         if (d.id !== "") f.id = d.id;
@@ -191,6 +191,12 @@ FiliDialog {
     function save() {
         busy = true; error = "";
         call("save", "filters.save", { filter: toFilter(), createMissing: true });
+    }
+    // The folders of the account for the select of a move; a folder the filter already names stays listed
+    function folderModel(current) {
+        const names = folderNames.slice();
+        if (current && names.indexOf(current) < 0) names.push(current);
+        return names.map(n => ({ label: n, value: n }));
     }
     function suggest(text) {
         const t = text.trim().toLowerCase();
@@ -520,11 +526,18 @@ FiliDialog {
                         onPicked: v => { dlg.draft.unit = v; dlg.draftChanged() }
                     }
                 }
+                FiliSwitch {
+                    visible: dlg.draft.timing === "read"
+                    checked: dlg.draft.existing === true
+                    label: Facteur.tr("Include old mail already read")
+                    onToggled: { dlg.draft.existing = !dlg.draft.existing; dlg.previewText = ""; dlg.draftChanged() }
+                }
                 Text {
                     visible: dlg.draft.timing === "read"
                     width: parent.width
                     wrapMode: Text.Wrap
-                    text: Facteur.tr("The delay starts when Facteur first sees the message read; a message already read starts counting now.")
+                    text: dlg.draft.existing ? Facteur.tr("A message already read counts its delay from its own date: the old mail of the Inbox is sorted at once.")
+                        : Facteur.tr("The delay starts when Facteur first sees the message read; a message already read starts counting now.")
                     font.family: FiliTheme.font
                     font.pixelSize: FiliTheme.sizeSmall
                     color: FiliTheme.muted
@@ -543,8 +556,16 @@ FiliDialog {
                             current: actionRow.act.kind
                             onPicked: v => dlg.structure(() => { actionRow.act.kind = v; if (!dlg.needsTarget(v)) actionRow.act.to = "" })
                         }
+                        FiliSelect {
+                            visible: actionRow.act.kind === "move"
+                            width: actionRow.width - 190 - 28 - 2 * FiliTheme.space2
+                            placeholder: Facteur.tr("Folder")
+                            model: dlg.folderModel(actionRow.act.to)
+                            current: actionRow.act.to
+                            onPicked: v => { actionRow.act.to = v; dlg.draftChanged() }
+                        }
                         FiliTextField {
-                            visible: dlg.needsTarget(actionRow.act.kind)
+                            visible: actionRow.act.kind === "label" || actionRow.act.kind === "unlabel"
                             width: actionRow.width - 190 - 28 - 2 * FiliTheme.space2
                             text: actionRow.act.to
                             placeholder: actionRow.act.kind === "move" ? Facteur.tr("Folder") : Facteur.tr("Label")

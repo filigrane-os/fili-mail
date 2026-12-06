@@ -30,7 +30,9 @@ pub(super) fn start() -> Arc<Notify> {
             };
             let now = Instant::now();
             let edited = modified() != seen;
-            let depth = if edited || now >= deep {
+            let depth = if edited {
+                filters::DEPTH_EDITED
+            } else if now >= deep {
                 filters::DEPTH
             } else if arrived || now >= shallow {
                 SHALLOW
@@ -39,7 +41,7 @@ pub(super) fn start() -> Arc<Notify> {
             };
             seen = modified();
             shallow = now + SHALLOW_EVERY;
-            if depth == filters::DEPTH {
+            if depth >= filters::DEPTH {
                 deep = now + DEEP_EVERY;
             }
             // Error codes only: no address, sender or subject in the log

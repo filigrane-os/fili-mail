@@ -61,6 +61,10 @@ pub struct Filter {
     /// When the delay starts: "arrival" (default) or "read"; "read" without delay acts as soon as the message is read
     #[serde(default = "arrival")]
     pub after: String,
+    /// With `after = "read"`: a message that was already read when Facteur first saw it counts its delay from its own date, not
+    /// from that first sight (the old mail of the Inbox moves at once instead of waiting a whole delay)
+    #[serde(default)]
+    pub existing: bool,
     /// Later filters leave a matching message alone
     #[serde(default)]
     pub stop: bool,
@@ -181,7 +185,11 @@ impl Filter {
 
     /// Changes when what the filter does changes, so that an edited filter looks at old messages again.
     pub fn revision(&self) -> String {
-        let meaning = serde_json::json!([self.matching, self.delay, self.after, self.when, self.unless, self.actions]);
+        let mut meaning = serde_json::json!([self.matching, self.delay, self.after, self.when, self.unless, self.actions]);
+        // Only when set, so the revisions of the filters made before it stay what they were
+        if self.existing {
+            meaning.as_array_mut().expect("an array").push(serde_json::json!("existing"));
+        }
         let digest = Sha256::digest(meaning.to_string().as_bytes());
         let short: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
         format!("{}:{short}", self.id)

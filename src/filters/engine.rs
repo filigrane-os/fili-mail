@@ -146,6 +146,9 @@ pub struct Track {
     /// When the message was first seen read (providers do not say when it was)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_since: Option<u64>,
+    /// The message was already read the first time it was seen (old mail, not a message read since)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub found_read: bool,
     /// Revisions of the filters already applied to it: what the user undoes by hand stays undone
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub done: BTreeSet<String>,
@@ -157,11 +160,14 @@ pub type Tracks = BTreeMap<String, Track>;
 pub fn observe(tracks: &mut Tracks, messages: &[Message], now: u64) {
     for m in messages {
         let track = tracks.entry(m.key.clone()).or_default();
+        let first = track.seen == 0;
         track.seen = now;
         if m.unread {
             track.read_since = None;
+            track.found_read = false;
         } else if track.read_since.is_none() {
             track.read_since = Some(now);
+            track.found_read = first;
         }
     }
     tracks.retain(|_, t| now.saturating_sub(t.seen) < FORGET);
@@ -172,7 +178,10 @@ pub fn due(filter: &Filter, m: &Message, track: &Track) -> Option<u64> {
     let delay = delay_seconds(&filter.delay).unwrap_or(0);
     match filter.after.as_str() {
         "read" if m.unread => None,
-        "read" => track.read_since.map(|at| at + delay),
+        "read" => track.read_since.map(|at| {
+            let start = if filter.existing && track.found_read && m.date > 0 { m.date.min(at) } else { at };
+            start + delay
+        }),
         _ if delay == 0 => Some(0),
         // A message without a readable date never ages: leave it where it is
         _ => (m.date > 0).then(|| m.date + delay),
@@ -273,6 +282,25 @@ mod tests {
         assert!(plan(std::slice::from_ref(&f), "a", &messages, &tracks, u64::MAX / 2).is_empty());
         f.delay = "1d".into();
         assert_eq!(plan(std::slice::from_ref(&f), "a", &messages, &tracks, u64::MAX / 2).len(), 1);
+    }
+
+    #[test]
+    fn old_mail_already_read_counts_from_its_own_date_when_asked() {
+        let mut f = filter();
+        let messages = [message("a@news.example", false)];
+        let mut tracks = Tracks::new();
+        let now = 1_800_000_000;
+        observe(&mut tracks, &messages, now);
+        // By default the week starts at the first sight
+        assert!(plan(std::slice::from_ref(&f), "a", &messages, &tracks, now + DAY).is_empty());
+        f.existing = true;
+        assert_eq!(plan(std::slice::from_ref(&f), "a", &messages, &tracks, now).len(), 1);
+        // A message read since stays on the delay that follows its reading
+        let unread = [message("a@news.example", true)];
+        let mut later = Tracks::new();
+        observe(&mut later, &unread, now);
+        observe(&mut later, &messages, now + DAY);
+        assert!(plan(std::slice::from_ref(&f), "a", &messages, &later, now + 2 * DAY).is_empty());
     }
 
     #[test]

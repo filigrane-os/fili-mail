@@ -422,5 +422,7 @@
  "starts with": "commence par",
  "text": "texte",
  "unless": "sauf si",
- "weeks": "semaines"
+ "weeks": "semaines",
+ "Include old mail already read": "Inclure les anciens mails déjà lus",
+ "A message already read counts its delay from its own date: the old mail of the Inbox is sorted at once.": "Un message déjà lu compte son délai à partir de sa propre date : les anciens mails de la boîte de réception sont triés tout de suite."
 }

@@ -68,6 +68,7 @@ const SCHEMA: &str = r#"{
   "match": "all",
   "delay": "7d",
   "after": "read",
+  "existing": false,
   "stop": false,
   "when": [{"field": "from", "op": "domain", "value": "news.example.org"}],
   "unless": [{"field": "subject", "op": "contains", "value": "invoice"}],
