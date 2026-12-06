@@ -157,6 +157,7 @@ pub const ALL: &[&str] = &[
     "imap.untrash",
     "imap.emptyTrash",
     "imap.createFolder",
+    "imap.copy",
     "imap.renameFolder",
     "imap.deleteFolder",
     "imap.saveDraft",

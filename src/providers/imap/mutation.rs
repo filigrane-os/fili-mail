@@ -211,6 +211,13 @@ pub(super) fn validate(method: &str, p: &Value) -> Result<()> {
             }
             quote(id)?;
         }
+        "imap.copy" => {
+            ids(p)?;
+            if string(p, "folder")?.is_empty() {
+                return Err("invalid_params");
+            }
+            quote(string(p, "folder")?)?;
+        }
         "imap.modify" => {
             ids(p)?;
             strings(p, "addLabelIds")?;
@@ -317,6 +324,11 @@ pub(super) async fn call_planned(
     } else {
         None
     };
+    let copying = if method == "imap.copy" {
+        Some((ids(p)?, string(p, "folder")?.to_owned()))
+    } else {
+        None
+    };
     let draft = if method == "imap.saveDraft" {
         Some(raw(p)?)
     } else {
@@ -395,6 +407,14 @@ pub(super) async fn call_planned(
                     completed.push(folder);
                 }
             }
+            json!({})
+        } else if let Some((groups, target)) = copying {
+            for (folder, uids) in groups {
+                command(&mut w, &format!("SELECT {}", quote(&folder)?)).await?;
+                let set = uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+                command(&mut w, &format!("UID COPY {set} {}", quote(&target)?)).await?;
+            }
+            read::invalidate().await;
             json!({})
         } else if let Some(body) = draft {
             let folder = resolve(&boxes, "\\Drafts")?;
