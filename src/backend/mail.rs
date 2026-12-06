@@ -421,7 +421,7 @@ impl Session {
         }
     }
 
-    async fn invalidate_action_caches(&self, account: &str) {
+    pub(crate) async fn invalidate_action_caches(&self, account: &str) {
         let params = json!({"accountId":account});
         // Cache failures cannot erase confirmed delivery or invite a retry.
         if let Ok(restored) = self.queries.call("cache.queryRestore", &params).await {

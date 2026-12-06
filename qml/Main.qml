@@ -374,7 +374,8 @@ ApplicationWindow {
             { id: "filter-sender", label: Facteur.tr("Show all messages from this sender") },
             { id: "trash-sender", label: Facteur.tr("Move all from this sender to trash"), danger: true },
             { id: "archive-sender", label: Facteur.tr("Archive all from this sender") },
-            { id: "spam-sender", label: Facteur.tr("Mark all from this sender as spam") }
+            { id: "spam-sender", label: Facteur.tr("Mark all from this sender as spam") },
+            { id: "new-filter", label: Facteur.tr("Filter Messages From This Sender…") }
         ]);
     }
     // Filter on a sender: the search field takes `from:address`, in the whole account (IMAP: this mailbox first)
@@ -406,6 +407,7 @@ ApplicationWindow {
             if (!inTrash) entries.push({ id: "trash-sender", label: Facteur.tr("Move all from this sender to trash"), danger: true });
             entries.push({ id: "archive-sender", label: Facteur.tr("Archive all from this sender") });
             entries.push({ id: "spam-sender", label: Facteur.tr("Mark all from this sender as spam") });
+            entries.push({ id: "new-filter", label: Facteur.tr("Filter Messages From This Sender…") });
         }
         entries.push({ id: unread ? "read" : "unread", label: unread ? Facteur.tr("Mark as read") : Facteur.tr("Mark as unread") });
         entries.push({ id: starred ? "unstar" : "star", label: starred ? Facteur.tr("Remove star") : Facteur.tr("Star message") });
@@ -419,6 +421,7 @@ ApplicationWindow {
         if (contextKind === "rail-more") { win.mailbox = id; return; }
         if (contextKind === "message") {
             if (id === "empty-trash") askEmptyTrash(contextData.acct);
+            else if (id === "new-filter") filtersDialog.create(contextData.email);
             else if (id === "filter-sender") filterSender(contextData.email);
             else if (id.endsWith("-sender")) actSender(id.slice(0, -7), contextData.acct, contextData.email);
             else if (id === "reply" || id === "replyall" || id === "forward") {
@@ -1243,6 +1246,7 @@ ApplicationWindow {
             if (name === "about") aboutCard.show();
             else if (name === "empty-trash") win.askEmptyTrash(win.account);
             else if (name === "shortcuts") shortcutsCard.show();
+            else if (name === "filters") { if (win.mainView) filtersDialog.show() }
             else if (name === "close") win.quit();
             else if (name === "window-actions") { if (win.mainView) windowPanel.visible ? windowPanel.close() : windowPanel.open() }
             else if (name === "toggle-sidebar") sideState.toggle();
@@ -1509,6 +1513,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+Shift+P"]; enabled: !win.adding; onActivated: win.togglePreview() }
     Shortcut { sequences: ["Ctrl+Shift+H"]; enabled: !win.composing && !win.adding; onActivated: reader.textMode = !reader.textMode }
     Shortcut { sequences: ["Ctrl+Alt+L"]; onActivated: debug.open = !debug.open }
+    Shortcut { sequences: ["Ctrl+Alt+F"]; enabled: win.mainView; onActivated: filtersDialog.show() }
     Shortcut { sequences: ["Ctrl+Shift+L"]; enabled: !win.adding && win.account !== ""; onActivated: { labelDialog.error = ""; labelDialog.imap = win.isImap(); labelDialog.bridge = win.bridge; labelDialog.open() } }
     Shortcut { sequences: ["F1", "Ctrl+/"]; onActivated: shortcutsCard.show() }
     // The confirmation bars answer to Enter and Esc
@@ -2034,6 +2039,11 @@ ApplicationWindow {
         id: folderTabDialog
         onCancelled: visible = false
         onAccepted: (key, icon) => { win.addTab(key, icon); visible = false }
+    }
+    FiltersDialog {
+        id: filtersDialog
+        accounts: win.accounts
+        account: win.account
     }
     LabelDialog {
         id: labelDialog

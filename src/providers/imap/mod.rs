@@ -670,6 +670,7 @@ async fn execute(method: &str, p: &Value, sent: &std::sync::atomic::AtomicBool) 
             | "imap.untrash"
             | "imap.emptyTrash"
             | "imap.createFolder"
+            | "imap.copy"
             | "imap.renameFolder"
             | "imap.deleteFolder"
             | "imap.saveDraft"

@@ -4,6 +4,7 @@
 //! server offers it, polling otherwise) feed `mail.updated` events; each change is turned into
 //! desktop notifications and into `unread.json`, which the fili-bar module reads.
 mod detect;
+mod filtering;
 mod notify;
 mod state;
 
@@ -147,6 +148,7 @@ async fn serve() {
     let session = Session::default();
     // Subscribe before the first watch: its immediate check can finish before it returns.
     let mut events = session.mail_events();
+    let new_mail = filtering::start();
     let mut watched: HashMap<String, String> = HashMap::new();
     let mut counts: HashMap<String, Value> = HashMap::new();
     let mut detector = Detector::default();
@@ -188,6 +190,7 @@ async fn serve() {
                 if !changed {
                     continue;
                 }
+                new_mail.notify_one();
                 match unread_messages(&session, &account).await {
                     Ok(unread) => {
                         let email = watched.get(&account).cloned().unwrap_or_default();

@@ -103,6 +103,18 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "askLia"]
         fn ask_lia(self: &Facteur);
+        // Describe a filter (or anything about the mail) to the assistant: opens its drawer on a new session about Facteur
+        #[qinvokable]
+        #[cxx_name = "askLiaAbout"]
+        fn ask_lia_about(self: &Facteur, text: &QString);
+        // A call of the filters (`filters.list|save|remove|enable|preview|run|folders|log`, params as JSON); answered by
+        // `filtersAnswered` with the same tag: the JSON result, or {"error": code}
+        #[qinvokable]
+        #[cxx_name = "filtersCall"]
+        fn filters_call(self: Pin<&mut Facteur>, tag: &QString, method: &QString, params: &QString);
+        #[qsignal]
+        #[cxx_name = "filtersAnswered"]
+        fn filters_answered(self: Pin<&mut Facteur>, tag: &QString, result: &QString);
         #[qinvokable]
         #[cxx_name = "liaAvailable"]
         fn lia_available(self: &Facteur) -> bool;
@@ -770,6 +782,38 @@ impl qobject::Facteur {
         if let Ok(mut child) = child {
             std::thread::spawn(move || child.wait());
         }
+    }
+
+    pub fn ask_lia_about(&self, text: &QString) {
+        use std::process::{Command, Stdio};
+        let text = text.to_string();
+        if text.trim().is_empty() {
+            return;
+        }
+        // One argument, never through a shell
+        let child = Command::new("fili-ai").arg("here").arg(text).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        if let Ok(mut child) = child {
+            std::thread::spawn(move || child.wait());
+        }
+    }
+
+    pub fn filters_call(self: Pin<&mut Self>, tag: &QString, method: &QString, params: &QString) {
+        let (tag, method) = (tag.to_string(), method.to_string());
+        let params: Value = serde_json::from_str(&params.to_string()).unwrap_or_else(|_| json!({}));
+        let qt = self.qt_thread();
+        let (runtime, session) = engine();
+        runtime.spawn(async move {
+            // Only the filter methods: this is not a door to the rest of the backend
+            let out = if method.starts_with("filters.") {
+                match session.dispatch(&method, &params).await {
+                    Ok(v) => v.to_string(),
+                    Err(e) => error_json(e),
+                }
+            } else {
+                error_json("invalid_params")
+            };
+            let _ = qt.queue(move |f| f.filters_answered(&QString::from(&tag), &QString::from(&out)));
+        });
     }
 
     pub fn lia_available(&self) -> bool {
