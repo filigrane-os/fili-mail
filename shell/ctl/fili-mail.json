@@ -204,6 +204,11 @@
     },
     {
       "name": "attention-clear"
+    },
+    {
+      "name": "filters",
+      "label": "Filters…",
+      "keys": "Ctrl+Alt+F"
     }
   ]
 }

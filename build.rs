@@ -25,6 +25,7 @@ fn main() {
                 "qml/AccountSetup.qml",
                 "qml/Sidebar.qml",
                 "qml/LabelDialog.qml",
+                "qml/FiltersDialog.qml",
                 "qml/FolderTabDialog.qml",
                 "qml/AccountDialog.qml",
                 "qml/MessageList.qml",

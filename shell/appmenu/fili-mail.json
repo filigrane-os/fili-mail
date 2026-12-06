@@ -61,6 +61,7 @@
       "children": [
         { "label": "Refresh", "keys": "F5", "exec": "fili-mail ctl --pid %pid action refresh" },
         { "label": "Show Tabs", "exec": "fili-mail ctl --pid %pid action toggle-category-tabs" },
+        { "label": "Filters…", "keys": "Ctrl+Alt+F", "exec": "fili-mail ctl --pid %pid action filters" },
         { "sep": true },
         { "label": "Inbox", "exec": "fili-mail ctl --pid %pid action inbox" },
         { "label": "Unread", "exec": "fili-mail ctl --pid %pid action unread-box" },
