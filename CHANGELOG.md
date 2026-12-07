@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.19.0
+
+- Share: Facteur declares that it receives files (`shell/share/fili-mail.toml`), so "Share…" in any application opens a new
+  message with them attached.
+
 ## 1.18.0
 
 - Print Conversation (Ctrl+Alt+P, File menu): every message of the thread in one job, up to 50. Gmail and JMAP
