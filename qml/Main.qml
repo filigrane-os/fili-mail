@@ -735,13 +735,55 @@ ApplicationWindow {
             if (draftModel.get(i).key === key) return i;
         return -1;
     }
+    // Uploads of drafts to the server, one at a time per message: key -> {account, next (fields waiting) or null}
+    property var uploads: ({})
+    function outgoingOf(card) {
+        const f = card.outgoing();
+        f.attachments = card.files.map(a => ({ path: a.path, name: a.name, size: 0 }));
+        return f;
+    }
+    function uploadDraft(key, acc, fields) {
+        if (pendingIndex(key) >= 0) return;
+        const card = dock.cardOf(key);
+        if (card) card.card.upload = "busy";
+        if (uploads[key]) { uploads[key].next = fields; return }
+        uploads[key] = { account: acc, next: null };
+        Facteur.uploadDraft(key, acc, JSON.stringify(fields));
+    }
+    function draftUploaded(key, result) {
+        const u = uploads[key];
+        if (!u) return;
+        delete uploads[key];
+        const slot = dock.cardOf(key), kept = localDrafts().find(d => d.key === key);
+        // Sent or thrown away while it was uploading: the copy has no use
+        if (pendingIndex(key) >= 0 || (!slot && !kept)) {
+            if (result.id) Facteur.dropServerDraft(u.account, result.id);
+            return;
+        }
+        if (result.id) {
+            if (slot) slot.card.serverDraft = result.id;
+            keepDraft(key, u.account, slot ? slot.card.fields() : Object.assign(kept, { serverDraft: result.id }));
+        }
+        if (u.next) uploadDraft(key, u.account, Object.assign(u.next, { draftId: result.id || u.next.draftId }));
+        else if (slot) slot.card.upload = result.id ? "done" : result.error === "draft_upload_unsupported" ? "" : "failed";
+    }
     // The card leaves the dock; its copy on this computer stays unless the draft is thrown away or sent
     function closeDraft(key, forget) {
         const i = draftIndex(key);
+        if (forget) {
+            const d = localDrafts().find(x => x.key === key);
+            if (d && d.serverDraft) Facteur.dropServerDraft(d.account, d.serverDraft);
+        }
         if (i >= 0) draftModel.remove(i);
         if (activeDraft === key) activeDraft = draftModel.count > 0 ? draftModel.get(draftModel.count - 1).key : "";
         if (forget) Facteur.deleteDraft(key);
         showLocalDrafts();
+    }
+    function leaveDraft(key, acc, card) {
+        keepDraft(key, acc, card.fields());
+        if (card.isEmpty() && card.serverDraft !== "") Facteur.dropServerDraft(acc, card.serverDraft);
+        if (!card.isEmpty() && (card.files.length > 0 || card.serverDraft !== "")) uploadDraft(key, acc, outgoingOf(card));
+        closeDraft(key, false);
     }
     function keepDraft(key, acc, fields) {
         const empty = !(fields.to.trim() || fields.cc.trim() || fields.bcc.trim() || fields.subject.trim() || fields.body.trim() || fields.files.length);
@@ -758,6 +800,8 @@ ApplicationWindow {
             if (messages.get(i).id.startsWith("draft:")) messages.remove(i);
         if (mailbox !== "drafts" || query !== "" || account === "") return;
         const mine = localDrafts().filter(d => d.account === account && pendingIndex(d.key) < 0).sort((a, b) => b.savedAt - a.savedAt);
+        for (let i = messages.count - 1; i >= 0; i--)
+            if (mine.some(d => d.serverDraft && messages.get(i).id.endsWith(d.serverDraft))) messages.remove(i);
         mine.forEach((d, i) => messages.insert(i, { id: "draft:" + d.key, acct: "", date: "", attach: false, labels: "[]", from: Facteur.tr("Draft"), email: "", subject: d.subject || Facteur.tr("(no subject)"), snippet: "", time: d.to || "", unread: false, starred: false, checked: false }));
     }
     function openLocalDraft(id) {
@@ -1217,6 +1261,7 @@ ApplicationWindow {
 
     Connections {
         target: Facteur
+        function onDraftUploaded(key, json) { win.draftUploaded(key, JSON.parse(json)) }
         function onUnreadCounted(acc, count) {
             const next = Object.assign({}, win.unreadCounts);
             // More unread than before in an account already counted, while another window is in front: new mail
@@ -2098,12 +2143,13 @@ ApplicationWindow {
                     onTabChosen: key => { win.activeDraft = key; win.dockMinimized = false }
                     onTabClosed: key => {
                         const other = dock.cardOf(key), i = win.draftIndex(key);
-                        if (other && i >= 0) win.keepDraft(key, draftModel.get(i).account, other.card.fields());
-                        win.closeDraft(key, false);
+                        if (other && i >= 0) win.leaveDraft(key, draftModel.get(i).account, other.card);
+                        else win.closeDraft(key, false);
                     }
                     onNewRequested: win.startCompose("new")
                     onEdited: fields => { win.keepDraft(slot.key, slot.account, fields); savedAt = "now" }
-                    onCancelled: { win.keepDraft(slot.key, slot.account, fields()); win.closeDraft(slot.key, false) }
+                    onCancelled: win.leaveDraft(slot.key, slot.account, card)
+                    onUploadWanted: win.uploadDraft(slot.key, slot.account, win.outgoingOf(card))
                     onDiscarded: win.closeDraft(slot.key, true)
                     onSubmitted: fields => { error = ""; win.sendMessage(slot.key, slot.account, card.fields(), fields) }
                 }

@@ -395,6 +395,68 @@ async fn m365_call(method: &str, params: &Value) -> Result<Value, &'static str> 
 }
 
 impl Session {
+    /// Save a message being written, attachments included, in the account's Drafts folder. `params` are those of
+    /// `mail.send`, `previous` the id answered last time. Answers `{"id"}`. Gmail and IMAP accounts only.
+    pub async fn save_server_draft(
+        &self,
+        params: &Value,
+        key: &str,
+        previous: &str,
+    ) -> Result<Value, &'static str> {
+        use crate::mail::send::IdentityLookup;
+        let request = SendRequest::try_from(params)?;
+        let account = request.account.clone();
+        if !matches!(
+            account.provider,
+            Provider::Gmail | Provider::Imap | Provider::Outlook
+        ) {
+            return Err("draft_upload_unsupported");
+        }
+        let aliases = ProviderIdentities { session: self }
+            .identities(&account)
+            .await?;
+        let key = key.to_owned();
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "worker_failed")?
+            .as_millis() as u64;
+        let raw = tokio::task::spawn_blocking(move || {
+            crate::mail::send::prepare_as(&request, &aliases, true)?.draft_raw(&key, stamp)
+        })
+        .await
+        .map_err(|_| "worker_failed")??;
+        let id = if account.provider == Provider::Gmail {
+            let new = json!({"accountId":account.id,"raw":raw});
+            let mut answer = Err("gmail_draft_missing");
+            if !previous.is_empty() {
+                let update = json!({"accountId":account.id,"raw":raw,"id":previous});
+                answer = self.dispatch("gmail.updateDraft", &update).await;
+            }
+            // Removed meanwhile from another device: make a new one
+            if answer == Err("gmail_draft_missing") {
+                answer = self.dispatch("gmail.saveDraft", &new).await;
+            }
+            answer?["message"]["id"].clone()
+        } else {
+            let params = json!({"accountId":account.id,"raw":raw});
+            self.dispatch("imap.saveDraft", &params).await?["id"].clone()
+        };
+        Ok(json!({"id": id.as_str().unwrap_or("")}))
+    }
+
+    /// Remove a draft saved by `save_server_draft` (the message was discarded).
+    pub async fn drop_server_draft(&self, account: &str, id: &str) -> Result<(), &'static str> {
+        // Gmail account ids are the bare address, the others carry their provider
+        let method = if account.starts_with("imap:") || account.starts_with("outlook:") {
+            "imap.deleteDraft"
+        } else {
+            "gmail.deleteDraft"
+        };
+        self.dispatch(method, &json!({"accountId":account,"id":id}))
+            .await
+            .map(|_| ())
+    }
+
     pub async fn finish_cli_send(&self, result: &mut Value) -> Result<(), &'static str> {
         result["outbox"] = self
             .outbox
@@ -805,6 +867,7 @@ mod tests {
                         attachments: vec![],
                         execute: false,
                         send_id: None,
+                        draft_id: String::new(),
                         in_reply_to: String::new(),
                         references: String::new(),
                     };
@@ -864,6 +927,7 @@ mod tests {
                     attachments: vec![],
                     execute: false,
                     send_id: None,
+                    draft_id: String::new(),
                     in_reply_to: String::new(),
                     references: String::new(),
                 };

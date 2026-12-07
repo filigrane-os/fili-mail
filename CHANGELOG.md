@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.0
+
+- Files dragged from the file manager onto a message card are attached. Folders and web links are refused.
+- Gmail and IMAP: a message with attachments is saved in the server's Drafts folder in the background, when the
+  attachments change and when the card is closed; the copy is removed once the message is sent or thrown away.
+
 ## 1.19.0
 
 - Share: Facteur declares that it receives files (`shell/share/fili-mail.toml`), so "Share…" in any application opens a new

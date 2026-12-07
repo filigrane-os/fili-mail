@@ -164,6 +164,9 @@ pub mod qobject {
         // Translation of a text written in English
         #[qinvokable]
         fn tr(self: &Facteur, text: &QString) -> QString;
+        // Whether a path (a file dropped on the message card) may be attached: a regular file
+        #[qinvokable]
+        fn attachable(self: &Facteur, path: &QString) -> bool;
         // Accounts of the registry, as JSON: {"accounts": [{id, email, provider, label}], "activeId"}
         #[qinvokable]
         fn accounts(self: &Facteur) -> QString;
@@ -398,6 +401,22 @@ pub mod qobject {
         // {error}) at once, then `sent` the end of it: delivered, failed or cancelled by `undoSend` (JSON result or {error})
         #[qinvokable]
         fn send(self: Pin<&mut Facteur>, key: &QString, account: &QString, fields: &QString);
+        // Save the message being written, attachments included, in the Drafts folder of the account; answered by
+        // `draftUploaded` ({id} or {error})
+        #[qinvokable]
+        #[cxx_name = "uploadDraft"]
+        fn upload_draft(
+            self: Pin<&mut Facteur>,
+            key: &QString,
+            account: &QString,
+            fields: &QString,
+        );
+        #[qinvokable]
+        #[cxx_name = "dropServerDraft"]
+        fn drop_server_draft(self: &Facteur, account: &QString, id: &QString);
+        #[qsignal]
+        #[cxx_name = "draftUploaded"]
+        fn draft_uploaded(self: Pin<&mut Facteur>, key: &QString, result: &QString);
         #[qsignal]
         #[cxx_name = "sendQueued"]
         fn send_queued(self: Pin<&mut Facteur>, key: &QString, result: &QString);
@@ -1197,6 +1216,10 @@ impl qobject::Facteur {
         QString::from(&super::i18n::tr(&text.to_string()))
     }
 
+    pub fn attachable(&self, path: &QString) -> bool {
+        fili_mail::window_parts::attachable(std::path::Path::new(&path.to_string()))
+    }
+
     pub fn accounts(&self) -> QString {
         let (runtime, session) = engine();
         let out = match runtime.block_on(session.dispatch("accounts.list", &json!({}))) {
@@ -1897,6 +1920,34 @@ impl qobject::Facteur {
         });
     }
 
+    pub fn upload_draft(self: Pin<&mut Self>, key: &QString, account: &QString, fields: &QString) {
+        let (key, account, fields) = (key.to_string(), account.to_string(), fields.to_string());
+        let qt = self.qt_thread();
+        let (runtime, session) = engine();
+        runtime.spawn(async move {
+            let answer = match message_params(&account, &fields) {
+                Ok((mut params, previous)) => {
+                    // The replaced draft is not part of the message
+                    params["draftId"] = json!("");
+                    session.save_server_draft(&params, &key, &previous).await
+                }
+                Err(e) => Err(e),
+            };
+            let out = answer.map_or_else(error_json, |v| v.to_string());
+            let _ = qt.queue(move |f| f.draft_uploaded(&QString::from(&key), &QString::from(&out)));
+        });
+    }
+
+    pub fn drop_server_draft(&self, account: &QString, id: &QString) {
+        let (account, id) = (account.to_string(), id.to_string());
+        let (runtime, session) = engine();
+        runtime.spawn(async move {
+            if let Err(e) = session.drop_server_draft(&account, &id).await {
+                log::warn!("server draft not removed: {e}");
+            }
+        });
+    }
+
     pub fn undo_send(self: Pin<&mut Self>, key: &QString, account: &QString, send_id: &QString) {
         let (key, params) = (
             key.to_string(),
@@ -2103,10 +2154,17 @@ async fn queue_message(
     account: &str,
     fields: &str,
 ) -> Result<Value, &'static str> {
+    let (params, _) = message_params(account, fields)?;
+    session.dispatch("mail.send", &params).await
+}
+
+/// The `mail.send` parameters of the card's fields, and the id of the server draft it has ("" if none).
+fn message_params(account: &str, fields: &str) -> Result<(Value, String), &'static str> {
     let fields: Value = serde_json::from_str(fields).map_err(|_| "invalid_params")?;
     let text = |name: &str| fields[name].as_str().unwrap_or("").to_owned();
     let params = json!({
         "account": account,
+        "draftId": text("draftId"),
         "to": address_list(&text("to")),
         "cc": address_list(&text("cc")),
         "bcc": address_list(&text("bcc")),
@@ -2118,7 +2176,7 @@ async fn queue_message(
         "references": text("references"),
         "execute": true,
     });
-    session.dispatch("mail.send", &params).await
+    Ok((params, text("draftId")))
 }
 
 fn host_is_local(url: &reqwest::Url) -> bool {

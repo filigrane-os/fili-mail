@@ -87,6 +87,8 @@ Rectangle {
     function outgoing() {
         const f = fields();
         delete f.files;
+        delete f.serverDraft;
+        f.draftId = serverDraft;
         if (!hasQuote) return f;
         f.body = f.body.replace(/\s+$/, "") + "\n\n" + quoteHeader + "\n" + quotedText(quoteText);
         if (html) {
@@ -120,14 +122,20 @@ Rectangle {
         body.forceActiveFocus();
     }
     function align(a) { body.cursorSelection.alignment = a; body.forceActiveFocus() }
+    // Local regular files only: a folder or a web link (a drag from a browser) is refused and said so
     function addFiles(urls) {
         const next = files.slice();
+        let refused = false;
         for (const u of urls) {
-            const path = decodeURIComponent(u.toString().replace(/^file:\/\//, ""));
-            if (!next.some(f => f.path === path))
+            const url = u.toString();
+            const path = url.startsWith("file://") ? decodeURIComponent(url.slice(7)) : "";
+            if (path === "" || !Facteur.attachable(path))
+                refused = true;
+            else if (!next.some(f => f.path === path))
                 next.push({ path: path, name: path.split("/").pop() });
         }
         files = next;
+        error = refused ? Facteur.tr("Only files can be attached.") : "";
     }
 
     // Recipient suggestions: the address book is read once, when the card is first used
@@ -182,9 +190,17 @@ Rectangle {
     signal activate()
     // The form changed and rests for a moment: the draft to keep
     signal edited(var fields)
+    // The attachments changed: the draft to save on the server
+    signal uploadWanted()
+    // Id of the copy of this message in the server's Drafts folder ("" while there is none), and how its upload goes:
+    // "", "busy", "done" or "failed"
+    property string serverDraft: ""
+    property string upload: ""
+    // Several files added one after the other make one upload
+    Timer { id: uploadDelay; interval: 800; onTriggered: if (!compose.busy) compose.uploadWanted() }
 
     function fields() {
-        return { to: to.text, cc: cc.text, bcc: bcc.text, subject: subject.text, body: plainBody(), html: html ? cleanHtml(body.text) : "", textMode: !html, quoteHeader: quoteHeader, quoteText: quoteText, quoteHtml: quoteHtml, inReplyTo: inReplyTo, references: references, files: files };
+        return { to: to.text, cc: cc.text, bcc: bcc.text, subject: subject.text, body: plainBody(), html: html ? cleanHtml(body.text) : "", textMode: !html, quoteHeader: quoteHeader, quoteText: quoteText, quoteHtml: quoteHtml, inReplyTo: inReplyTo, references: references, files: files, serverDraft: serverDraft };
     }
     // Nothing typed: no draft to keep
     function isEmpty() {
@@ -192,7 +208,7 @@ Rectangle {
     }
     function changed() { if (loaded) { savedAt = ""; keep.restart() } }
     Timer { id: keep; interval: 1500; onTriggered: if (!compose.busy) compose.edited(compose.fields()) }
-    onFilesChanged: changed()
+    onFilesChanged: { changed(); if (loaded) uploadDelay.restart() }
 
     // Fill the form and put the cursor where typing starts
     function open(draft, focus) {
@@ -212,6 +228,8 @@ Rectangle {
         inReplyTo = draft.inReplyTo || "";
         references = draft.references || "";
         files = draft.files || [];
+        serverDraft = draft.serverDraft || "";
+        upload = "";
         error = "";
         loaded = true;
         if (focus === false) return;
@@ -614,7 +632,7 @@ Rectangle {
             width: Math.max(0, parent.width - 2 * 80 - sendButton.width - FiliTheme.space4)
             horizontalAlignment: Text.AlignRight
             elide: Text.ElideLeft
-            text: compose.error !== "" ? compose.error : (compose.files.length > 0 ? Facteur.tr("%1 attached").replace("%1", compose.files.length) + "  ·  " : "") + (compose.savedAt !== "" ? Facteur.tr("Draft saved") : "")
+            text: compose.error !== "" ? compose.error : (compose.files.length > 0 ? Facteur.tr("%1 attached").replace("%1", compose.files.length) + "  ·  " : "") + (compose.upload === "busy" ? Facteur.tr("Uploading…") : compose.upload === "failed" ? Facteur.tr("Draft kept on this computer only") : compose.upload === "done" ? Facteur.tr("Draft saved on the server") : compose.savedAt !== "" ? Facteur.tr("Draft saved") : "")
             font.family: FiliTheme.font
             font.pixelSize: FiliTheme.sizeList
             color: compose.error !== "" ? FiliTheme.danger : FiliTheme.textSecondary
@@ -629,6 +647,37 @@ Rectangle {
             opacity: compose.busy ? 0.6 : 1
             Text { id: sendText; anchors.centerIn: parent; text: compose.busy ? Facteur.tr("Sending…") : Facteur.tr("Send"); font.family: FiliTheme.font; font.pixelSize: FiliTheme.size; font.weight: FiliTheme.weightAccent; color: FiliTheme.accentColor.hslLightness > 0.55 ? "#1a1a1a" : "#ffffff" }
             MouseArea { id: sendArea; anchors.fill: parent; hoverEnabled: true; onClicked: compose.submit() }
+        }
+    }
+
+    // Files dragged from the file manager onto the card are attached; a drag of text goes on to the field under it
+    DropArea {
+        id: drop
+        anchors.fill: parent
+        enabled: !compose.minimized && !compose.busy
+        onEntered: drag => drag.accepted = drag.hasUrls
+        onDropped: drag => {
+            compose.addFiles(drag.urls);
+            drag.accept(Qt.CopyAction);
+        }
+    }
+    Rectangle {
+        visible: drop.containsDrag
+        anchors.fill: parent
+        radius: compose.radius
+        color: Qt.alpha(FiliTheme.surface, 0.92)
+        border.width: 2
+        border.color: FiliTheme.accentColor
+        Text {
+            anchors.centerIn: parent
+            width: parent.width - 2 * FiliTheme.margin
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            text: Facteur.tr("Drop to attach")
+            font.family: FiliTheme.font
+            font.pixelSize: FiliTheme.size
+            font.weight: FiliTheme.weightAccent
+            color: FiliTheme.text
         }
     }
 }
