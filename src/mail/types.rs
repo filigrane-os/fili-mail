@@ -146,6 +146,8 @@ pub struct SendRequest {
     pub attachments: Vec<AttachmentInput>,
     pub execute: bool,
     pub send_id: Option<String>,
+    /// Server draft of this message, removed once it is delivered (empty: none)
+    pub draft_id: String,
     /// Message-ID being answered and the thread's References (both empty for a new message)
     pub in_reply_to: String,
     pub references: String,
@@ -365,6 +367,7 @@ impl TryFrom<&Value> for SendRequest {
                 "attachments",
                 "execute",
                 "sendId",
+                "draftId",
                 "inReplyTo",
                 "references",
             ],
@@ -415,6 +418,7 @@ impl TryFrom<&Value> for SendRequest {
             execute: execute(object)?,
             in_reply_to: optional_string(object, "inReplyTo", "")?,
             references: optional_string(object, "references", "")?,
+            draft_id: optional_string(object, "draftId", "")?,
             send_id: object
                 .get("sendId")
                 .map(|value| {

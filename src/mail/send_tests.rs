@@ -17,6 +17,7 @@ fn request() -> SendRequest {
         attachments: vec![],
         execute: false,
         send_id: None,
+        draft_id: String::new(),
         in_reply_to: String::new(),
         references: String::new(),
     }
@@ -503,4 +504,18 @@ fn a_reply_carries_its_threading_headers_into_the_message() {
         text.contains("References: <a@example.org> <b@example.org>"),
         "{text}"
     );
+}
+
+#[test]
+fn a_server_draft_needs_no_recipient_and_a_sent_message_names_the_draft_it_replaces() {
+    let mut request = request();
+    request.to = vec!["half-typed".into()];
+    assert!(send::prepare(&request, &identities()).is_err());
+    let draft = send::prepare_as(&request, &identities(), true).unwrap();
+    assert!(draft.draft_raw("key", 0).is_ok());
+
+    request.to = vec!["one@example.org".into()];
+    request.draft_id = "message-id".into();
+    let sent = send::prepare(&request, &identities()).unwrap();
+    assert_eq!(sent.payload(0, "seed").unwrap()["draftId"], "message-id");
 }

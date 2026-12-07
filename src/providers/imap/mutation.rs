@@ -137,6 +137,24 @@ async fn delete_uid(w: &mut Wire, uid: u32) -> Result<()> {
     command(w, &format!("UID EXPUNGE {uid}")).await?;
     Ok(())
 }
+/// The Message-ID of a draft of the composer (`Prepared::draft_raw`), none for any other message.
+fn draft_message_id(body: &[u8]) -> Option<String> {
+    use mailparse::MailHeaderMap;
+    let (headers, _) = mailparse::parse_headers(body).ok()?;
+    let id = headers.get_first_value("Message-ID")?;
+    (id.starts_with("<draft-") && id.ends_with("@fili-mail.invalid>")).then_some(id)
+}
+/// UIDs of an untagged `* SEARCH` answer, oldest first.
+fn search_uids(answer: &[u8]) -> Vec<u32> {
+    let mut uids: Vec<u32> = String::from_utf8_lossy(answer)
+        .lines()
+        .filter_map(|line| line.strip_prefix("* SEARCH"))
+        .flat_map(str::split_whitespace)
+        .filter_map(|uid| uid.parse().ok())
+        .collect();
+    uids.sort_unstable();
+    uids
+}
 fn raw(p: &Value) -> Result<Vec<u8>> {
     let text = string(p, "raw")?;
     if text.len() > LIMIT * 4 / 3 + 4 {
@@ -452,7 +470,23 @@ pub(super) async fn call_planned(
             } else {
                 ""
             };
-            json!({"saved":true,"warning":warning})
+            let mut saved = json!({"saved":true,"warning":warning});
+            if let Some(own) = draft_message_id(&body) {
+                command(&mut w, &format!("SELECT {}", quote(&folder)?)).await?;
+                let found = command(
+                    &mut w,
+                    &format!("UID SEARCH HEADER Message-ID {}", quote(&own)?),
+                )
+                .await?;
+                let mut uids = search_uids(&found);
+                if let Some(newest) = uids.pop() {
+                    for uid in uids {
+                        delete_uid(&mut w, uid).await?;
+                    }
+                    saved["id"] = json!(format!("{newest}:{folder}"));
+                }
+            }
+            saved
         } else if method == "imap.emptyTrash" {
             // Only ever the server's Trash folder (resolved by its special-use role), never a folder named by the caller
             let folder = resolve(&boxes, "\\Trash")?;
@@ -494,3 +528,23 @@ pub(super) async fn call_planned(
 }
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod draft_tests {
+    use super::*;
+
+    #[test]
+    fn only_composer_drafts_are_replaced_and_search_answers_are_sorted() {
+        let own = b"Message-ID: <draft-ab@fili-mail.invalid>\r\n\r\nx";
+        assert_eq!(
+            draft_message_id(own).as_deref(),
+            Some("<draft-ab@fili-mail.invalid>")
+        );
+        assert_eq!(
+            draft_message_id(b"Message-ID: <ab@example.org>\r\n\r\nx"),
+            None
+        );
+        assert_eq!(search_uids(b"* SEARCH 12 3\r\nO1 OK\r\n"), vec![3, 12]);
+        assert!(search_uids(b"* SEARCH\r\n").is_empty());
+    }
+}

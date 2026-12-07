@@ -167,6 +167,11 @@ fn attachment(input: &super::AttachmentInput, total: &mut usize) -> Result<Value
 }
 
 pub(crate) fn prepare(request: &SendRequest, aliases: &Value) -> Result<Prepared> {
+    prepare_as(request, aliases, false)
+}
+
+/// `draft`: an address still being typed is left out, and no recipient at all is accepted.
+pub(crate) fn prepare_as(request: &SendRequest, aliases: &Value, draft: bool) -> Result<Prepared> {
     header(&request.from)?;
     header(&request.subject)?;
     if request.body.len() > MAX_BODY
@@ -180,10 +185,14 @@ pub(crate) fn prepare(request: &SendRequest, aliases: &Value) -> Result<Prepared
         return Err("mail_send_attachment_limit");
     }
     let mut seen = HashSet::new();
-    let to = recipients(&request.to, &mut seen)?;
-    let cc = recipients(&request.cc, &mut seen)?;
-    let bcc = recipients(&request.bcc, &mut seen)?;
-    if seen.is_empty() {
+    let mut list = |values| match recipients(values, &mut seen) {
+        Err(_) if draft => Ok(Vec::new()),
+        other => other,
+    };
+    let to = list(&request.to)?;
+    let cc = list(&request.cc)?;
+    let bcc = list(&request.bcc)?;
+    if seen.is_empty() && !draft {
         return Err("mail_send_no_recipients");
     }
     let aliases = aliases
@@ -239,16 +248,42 @@ pub(crate) fn prepare(request: &SendRequest, aliases: &Value) -> Result<Prepared
         .iter()
         .map(|input| attachment(input, &mut total))
         .collect::<Result<Vec<_>>>()?;
-    Ok(Prepared {
+    let mut prepared = Prepared {
         account: request.account.clone(),
         fields: json!({"from":email,"fromName":name,"to":to.join(", "),"cc":cc.join(", "),"bcc":bcc.join(", "),"subject":request.subject,"body":request.body,"bodyHtml":request.html,"attachments":attachments,"inReplyTo":request.in_reply_to,"references":request.references}),
         preview: json!({"dryRun":true,"executed":false,"accountId":request.account.id,"from":display(email,name),"to":to,"cc":cc,"bcc":bcc,"subject":request.subject,"body":request.body,"attachments":attachments.iter().map(|file|json!({"name":file["filename"],"size":file["size"]})).collect::<Vec<_>>()}),
-    })
+    };
+    if !request.draft_id.is_empty() {
+        if request.draft_id.len() > 1024 || request.draft_id.chars().any(char::is_control) {
+            return Err("invalid_params");
+        }
+        prepared.fields["draftId"] = json!(request.draft_id);
+    }
+    Ok(prepared)
 }
 
 impl Prepared {
     pub(crate) fn preview(&self) -> Value {
         self.preview.clone()
+    }
+
+    /// The message as a server draft. Its Message-ID depends on `key` only, so that an IMAP server can find the
+    /// previous copy of the same draft.
+    pub(crate) fn draft_raw(&self, key: &str, stamp: u64) -> Result<String> {
+        let mut fields = self.fields.clone();
+        let digest = format!("{:x}", Sha256::digest(key.as_bytes()));
+        fields["boundary"] = json!(format!("=_Omamail_{}", &digest[..40]));
+        fields["messageId"] = json!(format!("<draft-{digest}@fili-mail.invalid>"));
+        fields["date"] = json!(
+            chrono::DateTime::from_timestamp_millis(
+                i64::try_from(stamp).map_err(|_| "invalid_params")?
+            )
+            .ok_or("invalid_params")?
+            .format("%a, %d %b %Y %H:%M:%S %z")
+            .to_string()
+        );
+        let payload = crate::message::compose::build(&fields)?;
+        Ok(payload["raw"].as_str().ok_or("invalid_params")?.to_owned())
     }
 
     /// Timestamp and seed are retained by the outbox for explicit send IDs, so
