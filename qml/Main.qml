@@ -687,6 +687,11 @@ ApplicationWindow {
         flashText = error === "" ? "" : Facteur.tr("Not printed: %1").replace("%1", error);
         if (error !== "") flashClear.restart();
     }
+    function printConversation() {
+        if (selectedId === "") return;
+        flashText = Facteur.tr("Preparing the conversation…");
+        Facteur.printConversation(selectedRef.acct, selectedRef.id);
+    }
     // A mailto: link or a compose: command (fili-mail --attach FILE, the Share sheet of the other applications)
     function openLink(link) {
         if (/^message:/i.test(link)) { openMessageLink(link); return }
@@ -1317,6 +1322,7 @@ ApplicationWindow {
             else if (name === "refresh") win.refresh();
             else if (name === "add-to-agenda") { if (onMessage) win.addToAgenda() }
             else if (name === "print") { if (onMessage) win.printMessage() }
+            else if (name === "print-conversation") { if (onMessage) win.printConversation() }
             else if (name === "copy-message-link" || name === "add-to-note") { if (onMessage) win.useMessageLink(name) }
             else if (name === "load-pictures") { if (reader.remoteImages > 0 && !reader.loadingImages) { reader.loadingImages = true; Facteur.loadImages(win.selectedRef.acct, win.selectedRef.id) } }
             else if (name === "undo-send") win.undoSend();
@@ -1389,6 +1395,10 @@ ApplicationWindow {
             reader.attachments = r.message.nativeContent.attachments || [];
             reader.meeting = r.message.event || null;
             reader.loadingImages = false;
+        }
+        function onConversationPrinted(error, notice) {
+            win.flashText = error !== "" ? Facteur.tr("Not printed: %1").replace("%1", error) : notice;
+            if (win.flashText !== "") flashClear.restart();
         }
         function onMessageFound(json) {
             const r = JSON.parse(json);
@@ -1591,6 +1601,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+F"]; enabled: !win.adding && win.account !== "" && !win.composing; onActivated: win.openSearch() }
     Shortcut { sequences: ["Ctrl+N"]; enabled: !win.adding && win.account !== ""; onActivated: win.startCompose("new") }
     Shortcut { sequence: "Ctrl+P"; enabled: !win.adding && !win.composing && win.selectedId !== ""; onActivated: win.printMessage() }
+    Shortcut { sequence: "Ctrl+Alt+P"; enabled: !win.adding && !win.composing && win.selectedId !== ""; onActivated: win.printConversation() }
     Shortcut { sequences: ["Ctrl+Shift+R"]; enabled: !win.adding && !win.composing; onActivated: win.startCompose("reply") }
     Shortcut { sequences: ["Ctrl+Alt+R"]; enabled: !win.adding && !win.composing; onActivated: win.startCompose("replyall") }
     Shortcut { sequences: ["Ctrl+Shift+F"]; enabled: !win.adding && !win.composing; onActivated: win.startCompose("forward") }

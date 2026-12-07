@@ -13,6 +13,8 @@ FiliShortcutsCard {
             ["Ctrl+1 … Ctrl+5", Facteur.tr("Category tabs")],
             ["Ctrl+U", Facteur.tr("Unread messages only")],
             ["Ctrl+Shift+P", Facteur.tr("Preview beside or under the list")],
+            ["Ctrl+P", Facteur.tr("Print the message")],
+            ["Ctrl+Alt+P", Facteur.tr("Print the conversation")],
             ["Ctrl+Shift+H", Facteur.tr("Message as sent or as text")],
             ["F5  Ctrl+R", Facteur.tr("Refresh")],
             ["Ctrl+Shift+W", Facteur.tr("Window actions")],

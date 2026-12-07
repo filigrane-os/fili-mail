@@ -1,4 +1,4 @@
-//! The body of the page to print for the open message: the header block (From, To, Cc, Date, Subject), the message as
+//! The body of the page to print for the open message (or a whole conversation): the header block (From, To, Cc, Date, Subject), the message as
 //! the reader shows it (sanitised HTML, the rich text, or the plain text in a `pre`) and the names of the attachments.
 //! The window wraps it with the print stylesheet of the kit and hands it to `fili-print`.
 //!
@@ -14,10 +14,11 @@ fn escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// `from` is one address (`{name, email}`) in a summary, `to` and `cc` are lists of them
 fn people(list: &Value) -> String {
-    list.as_array()
-        .into_iter()
-        .flatten()
+    let one = list.is_object().then_some(list);
+    one.into_iter()
+        .chain(list.as_array().into_iter().flatten())
         .filter_map(|a| {
             let name = a["name"].as_str().unwrap_or("").trim();
             let email = a["email"].as_str().unwrap_or("").trim();
@@ -46,8 +47,21 @@ fn inner(html: &str) -> &str {
     &html[start..end]
 }
 
-/// The title of the page (the subject) and its body
-pub fn page_body(message: &Value, labels: &Value) -> (String, String) {
+/// The subject as the title of the page, "(no subject)" when there is none
+fn title_of(message: &Value, labels: &Value) -> String {
+    let subject = message["subject"].as_str().unwrap_or("").trim();
+    if subject.is_empty() {
+        labels["no_subject"]
+            .as_str()
+            .unwrap_or("(no subject)")
+            .to_string()
+    } else {
+        subject.to_string()
+    }
+}
+
+/// One message: its header table, its text and the names of its attachments
+fn block(message: &Value, labels: &Value) -> String {
     let label = |key: &str, fallback: &str| {
         escape(
             labels[key]
@@ -56,19 +70,7 @@ pub fn page_body(message: &Value, labels: &Value) -> (String, String) {
                 .unwrap_or(fallback),
         )
     };
-    let subject = message["subject"].as_str().unwrap_or("").trim();
-    let title = if subject.is_empty() {
-        labels["no_subject"]
-            .as_str()
-            .unwrap_or("(no subject)")
-            .to_string()
-    } else {
-        subject.to_string()
-    };
-    let mut out = format!(
-        "<h1>{}</h1>\n<table class=\"fili-header\">\n",
-        escape(&title)
-    );
+    let mut out = String::from("<table class=\"fili-header\">\n");
     for (key, name, fallback) in [
         ("from", "from", "From"),
         ("to", "to", "To"),
@@ -120,7 +122,45 @@ pub fn page_body(message: &Value, labels: &Value) -> (String, String) {
             files.join(", ")
         ));
     }
-    (title, out)
+    out
+}
+
+/// The title of the page (the subject) and its body
+pub fn page_body(message: &Value, labels: &Value) -> (String, String) {
+    let title = title_of(message, labels);
+    let body = format!("<h1>{}</h1>\n{}", escape(&title), block(message, labels));
+    (title, body)
+}
+
+/// A whole conversation, oldest first: the subject of the first message on top, then each message under a rule with its
+/// own header (quoted text stays as each message holds it)
+pub fn conversation_body(messages: &[Value], labels: &Value) -> (String, String) {
+    let title = messages
+        .first()
+        .map(|m| title_of(m, labels))
+        .unwrap_or_default();
+    let blocks: Vec<String> = messages.iter().map(|m| block(m, labels)).collect();
+    (
+        title.clone(),
+        format!("<h1>{}</h1>\n{}", escape(&title), blocks.join("\n<hr>\n")),
+    )
+}
+
+/// What `block` reads, taken from the answer of `mail.read` (the same fields the window hands over for the open message)
+pub fn from_read(value: &Value) -> Value {
+    let message = &value["message"];
+    let summary = &message["summary"];
+    let attachments: Vec<&str> = message["nativeContent"]["attachments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a["filename"].as_str())
+        .collect();
+    serde_json::json!({
+        "subject": summary["subject"], "from": summary["from"], "to": summary["to"], "cc": summary["cc"],
+        "date": summary["fullTime"], "text": false, "body": message["nativeContent"]["body"]["text"],
+        "rich": message["rich"], "html": message["html"], "attachments": attachments,
+    })
 }
 
 #[cfg(test)]
@@ -187,5 +227,36 @@ mod tests {
         );
         assert!(body.contains("<p>r</p>"), "{body}");
         assert!(!body.contains("flex") && !body.contains("grid"), "{body}");
+    }
+
+    #[test]
+    fn a_sender_given_as_one_address_is_printed() {
+        let m = serde_json::json!({"subject":"S","from":{"name":"Ann","email":"ann@example.org"},"to":[],"body":"x","text":true});
+        let (_, body) = page_body(&m, &serde_json::json!({}));
+        assert!(
+            body.contains("<th>From</th><td>Ann &lt;ann@example.org&gt;</td>"),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn a_conversation_is_one_page_with_each_message_in_order() {
+        let read = |from: &str, text: &str| {
+            from_read(&serde_json::json!({"message":{
+                "summary":{"subject":"Lunch","from":{"name":"","email":from},"to":[],"cc":[],"fullTime":"Monday"},
+                "nativeContent":{"body":{"text":text},"attachments":[{"filename":"menu.pdf"}]}}}))
+        };
+        let messages = [
+            read("a@example.org", "first"),
+            read("b@example.org", "second"),
+        ];
+        let (title, body) = conversation_body(&messages, &serde_json::json!({}));
+        assert_eq!(title, "Lunch");
+        assert_eq!(body.matches("<h1>").count(), 1);
+        assert_eq!(body.matches("class=\"fili-header\"").count(), 2);
+        assert!(body.find("first").unwrap() < body.find("<hr>").unwrap());
+        assert!(body.find("<hr>").unwrap() < body.find("second").unwrap());
+        assert!(body.contains("menu.pdf"));
+        assert!(!body.contains("flex") && !body.contains("grid"));
     }
 }

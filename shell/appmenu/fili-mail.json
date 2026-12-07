@@ -17,6 +17,7 @@
       "children": [
         { "label": "New Message", "keys": "Ctrl+N", "exec": "fili-mail ctl --pid %pid action new-message" },
         { "label": "Print…", "keys": "Ctrl+P", "exec": "fili-mail ctl --pid %pid action print" },
+        { "label": "Print Conversation…", "keys": "Ctrl+Alt+P", "exec": "fili-mail ctl --pid %pid action print-conversation" },
         { "label": "Add Account…", "keys": "Ctrl+Shift+A", "exec": "fili-mail ctl --pid %pid action add-account" },
         { "sep": true },
         { "label": "Settings…", "exec": "xdg-open ~/.config/filigrane/fili-mail.toml" },

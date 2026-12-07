@@ -200,6 +200,11 @@
       "keys": "Ctrl+P"
     },
     {
+      "name": "print-conversation",
+      "label": "Print Conversation…",
+      "keys": "Ctrl+Alt+P"
+    },
+    {
       "name": "copy-message-link",
       "label": "Copy Message Link"
     },
