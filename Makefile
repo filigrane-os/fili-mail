@@ -58,7 +58,7 @@ uninstall:
 	rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/fili-mail.svg
 	rm -rf $(DESTDIR)$(DATADIR)/licenses/fili-mail
 	rm -rf $(DESTDIR)$(DATADIR)/filigrane/shell/fili-bar/mail
-	rm -f $(DESTDIR)$(DATADIR)/filigrane/shell/ctl/fili-mail.json $(DESTDIR)$(DATADIR)/filigrane/shell/appmenu/fili-mail.json $(DESTDIR)$(DATADIR)/filigrane/shell/lia/fili-mail.md $(DESTDIR)$(DATADIR)/filigrane/shell/contacts/fili-mail.toml
+	rm -f $(DESTDIR)$(DATADIR)/filigrane/shell/ctl/fili-mail.json $(DESTDIR)$(DATADIR)/filigrane/shell/appmenu/fili-mail.json $(DESTDIR)$(DATADIR)/filigrane/shell/lia/fili-mail.md $(DESTDIR)$(DATADIR)/filigrane/shell/contacts/fili-mail.toml $(DESTDIR)$(DATADIR)/filigrane/shell/share/fili-mail.toml
 
 # Development. `make dev` builds without link-time optimisation (target/fast); `make run` starts that build with the QML read from the source folders,
 # so after a change of a .qml file just run it again, no build. `make run ARGS=...`.

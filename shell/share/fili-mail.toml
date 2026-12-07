@@ -1,0 +1,6 @@
+# Facteur receives files (docs/api.md of the distribution, "Share"): a new message with them attached, which the user
+# writes and sends.
+name = "Facteur"
+send = "fili-mail --attach %f"
+hint = "A new message opens with the selection attached."
+hint_fr = "Un nouveau message s’ouvre avec la sélection en pièces jointes."
