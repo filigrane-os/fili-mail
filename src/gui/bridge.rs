@@ -138,6 +138,13 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "printMessage"]
         fn print_message(self: &Facteur, json: &QString) -> QString;
+        // The whole conversation of a message in the Print panel; answered by `conversationPrinted` (error, notice)
+        #[qinvokable]
+        #[cxx_name = "printConversation"]
+        fn print_conversation(self: Pin<&mut Facteur>, account: &QString, id: &QString);
+        #[qsignal]
+        #[cxx_name = "conversationPrinted"]
+        fn conversation_printed(self: Pin<&mut Facteur>, error: &QString, notice: &QString);
         // The message of a `message:` link, the account shown first; answered by `messageFound` ({account, id} or {error})
         #[qinvokable]
         #[cxx_name = "findMessage"]
@@ -997,21 +1004,35 @@ impl qobject::Facteur {
     }
 
     pub fn print_message(&self, json: &QString) -> QString {
-        let t = |s: &str| super::i18n::tr(s);
         let result = (|| -> Result<(), String> {
             let message: serde_json::Value =
                 serde_json::from_str(&json.to_string()).map_err(|e| e.to_string())?;
-            let labels = serde_json::json!({
-                "from": t("From"), "to": t("To"), "cc": t("Cc"), "date": t("Date"),
-                "attachments": t("Attachments"), "no_subject": t("(no subject)"),
-            });
-            let (title, body) = fili_mail::print_page::page_body(&message, &labels);
-            let html = fili_ui::print::page(&title, &body, "");
-            fili_ui::print::print_html("fili-mail", &title, &html)
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            let (title, body) = fili_mail::print_page::page_body(&message, &print_labels());
+            hand_to_printer(&title, &body)
         })();
         QString::from(&result.err().unwrap_or_default())
+    }
+
+    pub fn print_conversation(self: Pin<&mut Self>, account: &QString, id: &QString) {
+        let (account, id) = (account.to_string(), id.to_string());
+        let qt = self.qt_thread();
+        let (runtime, session) = engine();
+        runtime.spawn(async move {
+            let (error, notice) = match print_thread(session, &account, &id).await {
+                Ok(true) => (String::new(), String::new()),
+                Ok(false) => (
+                    String::new(),
+                    super::i18n::tr(
+                        "This account does not give the conversation: printing this message only",
+                    )
+                    .to_string(),
+                ),
+                Err(e) => (e, String::new()),
+            };
+            let _ = qt.queue(move |f| {
+                f.conversation_printed(&QString::from(&error), &QString::from(&notice))
+            });
+        });
     }
 
     pub fn find_message(self: Pin<&mut Self>, link: &QString, current: &QString) {
@@ -2267,6 +2288,59 @@ async fn locate(session: &Session, link: &str, current: &str) -> Result<Value, &
         }
     }
     Err(failed.unwrap_or("message_not_found"))
+}
+
+fn print_labels() -> Value {
+    let t = |s: &str| super::i18n::tr(s);
+    json!({
+        "from": t("From"), "to": t("To"), "cc": t("Cc"), "date": t("Date"),
+        "attachments": t("Attachments"), "no_subject": t("(no subject)"),
+    })
+}
+
+fn hand_to_printer(title: &str, body: &str) -> Result<(), String> {
+    let html = fili_ui::print::page(title, body, "");
+    fili_ui::print::print_html("fili-mail", title, &html)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// At most this many messages of one conversation on paper (the latest ones)
+const PRINT_THREAD_MAX: usize = 50;
+
+/// The conversation of a message to the Print panel; false when the provider does not give it (only the message went)
+async fn print_thread(session: &Session, account: &str, id: &str) -> Result<bool, String> {
+    let opened = read_message(session, account, id, false).await?;
+    let mut ids: Vec<String> = opened["conversation"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect();
+    let thread = opened["message"]["summary"]["threadId"]
+        .as_str()
+        .unwrap_or_default();
+    if ids.len() < 2 && !thread.is_empty() {
+        if let Ok(found) = session.thread_ids(account, thread).await {
+            ids = found;
+        }
+    }
+    let known = !ids.is_empty();
+    if !known {
+        ids = vec![id.to_owned()];
+    }
+    let mut messages = Vec::new();
+    for member in ids.iter().skip(ids.len().saturating_sub(PRINT_THREAD_MAX)) {
+        let value = if member == id {
+            opened.clone()
+        } else {
+            read_message(session, account, member, false).await?
+        };
+        messages.push(fili_mail::print_page::from_read(&value));
+    }
+    let (title, body) = fili_mail::print_page::conversation_body(&messages, &print_labels());
+    hand_to_printer(&title, &body)?;
+    Ok(known)
 }
 
 async fn read_message(

@@ -475,6 +475,20 @@ impl Session {
         .await;
     }
 
+    /// The ids of the messages of a Gmail thread, oldest first (the other providers say who is in a conversation in the
+    /// answer of `mail.read`; IMAP does not know conversations)
+    pub async fn thread_ids(
+        &self,
+        account: &str,
+        thread: &str,
+    ) -> Result<Vec<String>, &'static str> {
+        let resources = self.gmail.thread_resources(account, thread).await?;
+        Ok(resources
+            .iter()
+            .filter_map(|r| r["id"].as_str().map(str::to_owned))
+            .collect())
+    }
+
     /// The id of the message holding this Message-ID, looked for in the whole account (a `message:` link)
     pub async fn find_message(
         &self,
