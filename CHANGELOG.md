@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.0
+
+- Print Conversation (Ctrl+Alt+P, File menu): every message of the thread in one job, up to 50. Gmail and JMAP
+  accounts; other accounts print the open message and say so.
+- Print: the sender line was missing from the printed page.
+
 ## 1.17.0
 
 - A Minimize button in the header (fili-ui 0.24.0): the window is put aside in the taskbar and comes back to its place (`fili-window`).
