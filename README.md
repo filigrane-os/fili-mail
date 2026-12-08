@@ -5,19 +5,60 @@ daemon that watches every account and notifies of new mail, and a fili-bar modul
 
 Program name: `fili-mail`. Display name (alias): **Facteur** (`facteur` also works in a terminal).
 
-## What it does
+## Features
 
-- Accounts: Gmail (Google sign-in in the browser), IMAP/SMTP including Proton Mail through Bridge, JMAP,
-  Microsoft 365.
-- List with infinite scroll, tick boxes and batch actions (read, star, archive, spam, trash), category tabs
-  (Gmail), labels and folders in the sidebar (create, rename, recolour, delete), search.
-- Reader with HTML mail (remote pictures on request), attachments saved to Downloads.
-- Writing in a card at the bottom right: rich text by default (bold, italic, underline, alignment) with a switch to
-  plain text, sent as text + HTML; reply (the message answered behind a "…" button), reply all, forward, Cc/Bcc,
-  attachments, threading headers. `mailto:` links open a new message.
-- Preview beside the list or under it (following the window size), window buttons and the niri window panel like Casier.
-- Daemon (`fili-mail daemon`): IMAP IDLE where available, notifications over D-Bus, unread counter for the bar.
-- Menu exposed to the fili-bar (`fili-mail ctl action NAME`), settings in `~/.config/filigrane/fili-mail.toml`.
+**Accounts**
+- Gmail (Google sign-in in the browser), IMAP/SMTP including Proton Mail through Bridge, JMAP, Microsoft 365.
+- Unified All and Unread inboxes.
+
+**List and folders**
+- Labels and folders in the sidebar (create, rename, recolour, delete); it folds to a rail.
+- Five category tabs (Gmail categories, or folders you link), tabs of your own folders; they can be turned off.
+- Infinite scroll, tick boxes, batch actions (read, star, archive, spam, trash), context menus, actions per sender.
+- Search (local index of the headers on IMAP, with a banner saying so), unread only, Empty Trash.
+- Preview beside the list, under it, or following the window size.
+
+**Reading**
+- HTML mail drawn by litehtml; remote pictures only on request; as sent or as text (Ctrl+Shift+H); block selection.
+- Menu on every address; attachments opened, saved one by one or all.
+
+**Writing**
+- Several drafts in tabs, autosaved; drafts on the server with their attachments (Gmail, IMAP).
+- Rich text (bold, italic, underline, alignment) or plain text, sent as text + HTML.
+- Reply (the quoted message behind "…"), reply all, forward, Cc and Bcc, threading headers.
+- Recipient suggestions, also from Rolodex; attachments by drag and drop.
+- Only Ctrl+Enter sends; Undo Send for 10 seconds, or Send Now.
+- `mailto:` links and `--attach` open a new message.
+
+**Filters** (Ctrl+Alt+F)
+- Conditions and exceptions (all or any), actions applied on arrival or some time after arrival or reading, by the daemon.
+- A filter never sends and never deletes for good. JMAP and Microsoft 365 cannot move or label.
+- "Describe a filter to Lia…", and `fili-mail filters schema|list|folders|preview|add|remove|enable|run|log`.
+
+**With the other applications**
+- Print a message (Ctrl+P) or a conversation (Ctrl+Alt+P, Gmail and JMAP) through Épreuve.
+- Add to Agenda; invitations answered with Accept, Maybe or Decline.
+- Copy Message Link and Add to Note (Carnet).
+- Share target: Casier, Épreuve and the others hand files to a new message.
+- The people you write with feed Rolodex.
+
+**Daemon and command line**
+- `fili-mail daemon`: IMAP IDLE where available, notifications with the icon of the sender's site, send queue.
+- Unread counter and mail module in the fili-bar.
+- `fili-mail list`, `read`, `contacts --json`, `filters`, `ctl`; a card of the keyboard shortcuts.
+
+## On the Filigrane desktop
+
+- The whole menu of the window, shortcuts included, in the global menu of the fili-bar.
+- **`ctl`**: `fili-mail ctl …` drives the open window with named commands, listed in `shell/ctl/` (`fili-api show fili-mail`) and
+  checked against the code by the CI. Scripts and the assistant call a command by its name instead of reading screenshots or
+  simulating keystrokes: faster, more reliable, and far fewer tokens.
+- **Lia** (optional): the button of the header, "Ask Lia…" in the menu or Mod+Ctrl+Y opens a session scoped to this
+  application, which already knows its commands.
+- Named themes, light, dark and accent followed live; header and status bar can be hidden; window buttons, window actions
+  panel and Minimize.
+- Debug panel (Ctrl+Shift+L) and log; a real bug becomes an incident (nothing is reported without your agreement).
+- About card, French translation, optional settings in `~/.config/filigrane/fili-mail.toml`.
 
 The mail engine (IMAP/SMTP, JMAP, Gmail, Microsoft 365, MIME, cache, send queue) comes from
 [Omamail](https://github.com/huacnlee/omamail) (MIT); see `NOTICE`.
