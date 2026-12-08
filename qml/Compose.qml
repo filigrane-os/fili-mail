@@ -92,9 +92,10 @@ Rectangle {
         delete f.serverDraft;
         f.draftId = serverDraft;
         if (!hasQuote) return f;
-        f.body = f.body.replace(/\s+$/, "") + "\n\n" + quoteHeader + "\n" + quotedText(quoteText);
+        // Three empty lines between what was written and the quotation
+        f.body = f.body.replace(/\s+$/, "") + "\n\n\n\n" + quoteHeader + "\n" + quotedText(quoteText);
         if (html) {
-            const block = "<div>" + escapeHtml(quoteHeader) + "</div><blockquote style=\"margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex\">" + quoteBodyHtml() + "</blockquote>";
+            const block = "<div><br></div>".repeat(3) + "<div>" + escapeHtml(quoteHeader) + "</div><blockquote style=\"margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex\">" + quoteBodyHtml() + "</blockquote>";
             const end = f.html.lastIndexOf("</body>");
             f.html = end >= 0 ? f.html.slice(0, end) + block + f.html.slice(end) : f.html + block;
         }

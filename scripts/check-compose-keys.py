@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Keys and drafts of the message composer: only Ctrl+Enter sends (Enter and Shift+Enter make a new line), Reply on a
-message that already has a reply being written goes back to it, and an untouched reply is not kept as a draft."""
+message that already has a reply being written goes back to it, and an untouched reply is not kept as a draft; the quotation is sent three empty lines below the text."""
 import pathlib
 import re
 import sys
@@ -23,6 +23,8 @@ if not start or not re.search(r'reopenReply\(.*openDraft\(', start.group(1), re.
     fail.append("startCompose must look for the reply already being written before it opens a new card")
 if not re.search(r'function leaveDraft\([^)]*\) \{\s*if \(card\.generated\)', main):
     fail.append("leaveDraft must not keep a card where nothing was typed")
+if r'"\n\n\n\n" + quoteHeader' not in compose or '"<div><br></div>".repeat(3)' not in compose:
+    fail.append("three empty lines must separate the written text from the quotation, in text and in HTML")
 
 for f in fail:
     print("not ok - " + f, file=sys.stderr)
