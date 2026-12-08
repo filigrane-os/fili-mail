@@ -1,5 +1,7 @@
 # Facteur (fili-mail)
 
+<p align="center"><img src="docs/screenshot.png" alt="Facteur: the inbox with a message open" width="820"></p>
+
 The mail client of [Filigrane](https://github.com/filigrane-os): a Qt Quick application, a background
 daemon that watches every account and notifies of new mail, and a fili-bar module.
 
