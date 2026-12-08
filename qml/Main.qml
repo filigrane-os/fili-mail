@@ -644,6 +644,9 @@ ApplicationWindow {
             draft.inReplyTo = s.messageId || "";
             draft.references = ((s.inReplyTo || "") + " " + (s.messageId || "")).trim();
         }
+        if ((kind === "reply" || kind === "replyall") && reopenReply(selectedRef.acct, draft.inReplyTo))
+            return;
+        draft.generated = true;
         openDraft(kind === "new" ? account : selectedRef.acct, draft, "");
     }
 
@@ -730,6 +733,24 @@ ApplicationWindow {
         draftModel.append({ key: key, account: acc, init: JSON.stringify(draft), title: draft.subject || "" });
         activeDraft = key;
     }
+    // A message has one reply being written: Reply again goes back to it, open in the dock or kept on this computer
+    function reopenReply(acc, messageId) {
+        if (!messageId) return false;
+        for (let i = 0; i < draftModel.count; i++) {
+            const d = draftModel.get(i), slot = dock.cardOf(d.key);
+            if (d.account === acc && slot && slot.card.inReplyTo === messageId) {
+                openDraft(acc, {}, d.key);
+                return true;
+            }
+        }
+        // The latest one with some text first
+        const written = d => (d.body || "").trim() !== "" ? 1 : 0;
+        const kept = localDrafts().filter(d => d.account === acc && d.inReplyTo === messageId && pendingIndex(d.key) < 0)
+            .sort((a, b) => written(b) - written(a) || b.savedAt - a.savedAt)[0];
+        if (!kept) return false;
+        openDraft(acc, kept, kept.key);
+        return true;
+    }
     function draftIndex(key) {
         for (let i = 0; i < draftModel.count; i++)
             if (draftModel.get(i).key === key) return i;
@@ -780,6 +801,7 @@ ApplicationWindow {
         showLocalDrafts();
     }
     function leaveDraft(key, acc, card) {
+        if (card.generated) { closeDraft(key, false); return }
         keepDraft(key, acc, card.fields());
         if (card.isEmpty() && card.serverDraft !== "") Facteur.dropServerDraft(acc, card.serverDraft);
         if (!card.isEmpty() && (card.files.length > 0 || card.serverDraft !== "")) uploadDraft(key, acc, outgoingOf(card));
@@ -802,7 +824,7 @@ ApplicationWindow {
         const mine = localDrafts().filter(d => d.account === account && pendingIndex(d.key) < 0).sort((a, b) => b.savedAt - a.savedAt);
         for (let i = messages.count - 1; i >= 0; i--)
             if (mine.some(d => d.serverDraft && messages.get(i).id.endsWith(d.serverDraft))) messages.remove(i);
-        mine.forEach((d, i) => messages.insert(i, { id: "draft:" + d.key, acct: "", date: "", attach: false, labels: "[]", from: Facteur.tr("Draft"), email: "", subject: d.subject || Facteur.tr("(no subject)"), snippet: "", time: d.to || "", unread: false, starred: false, checked: false }));
+        mine.forEach((d, i) => messages.insert(i, { id: "draft:" + d.key, acct: "", date: "", attach: false, labels: "[]", from: Facteur.tr("Draft"), email: "", subject: d.subject || Facteur.tr("(no subject)"), snippet: (d.body || "").replace(/\s+/g, " ").trim().slice(0, 120), time: d.to || "", unread: false, starred: false, checked: false }));
     }
     function openLocalDraft(id) {
         const key = id.slice(6);

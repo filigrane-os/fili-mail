@@ -36,6 +36,8 @@ Rectangle {
     // The draft kept on this computer as it is typed; the time of the last copy ("" while there is none)
     property string savedAt: ""
     property bool loaded: false
+    // Only what Reply or Forward filled in, nothing typed: not worth a draft
+    property bool generated: false
     property bool showCc: false
     property bool showBcc: false
     // The body is edited as rich text (what you see is what is sent: text + HTML alternatives); false: plain text only
@@ -206,13 +208,14 @@ Rectangle {
     function isEmpty() {
         return to.text.trim() === "" && cc.text.trim() === "" && bcc.text.trim() === "" && subject.text.trim() === "" && plainBody().trim() === "" && files.length === 0;
     }
-    function changed() { if (loaded) { savedAt = ""; keep.restart() } }
+    function changed() { if (loaded) { generated = false; savedAt = ""; keep.restart() } }
     Timer { id: keep; interval: 1500; onTriggered: if (!compose.busy) compose.edited(compose.fields()) }
     onFilesChanged: { changed(); if (loaded) uploadDelay.restart() }
 
     // Fill the form and put the cursor where typing starts
     function open(draft, focus) {
         loaded = false;
+        generated = draft.generated === true;
         to.text = draft.to || "";
         cc.text = draft.cc || "";
         bcc.text = draft.bcc || "";
@@ -258,8 +261,8 @@ Rectangle {
     clip: true
 
     Keys.onEscapePressed: compose.cancelled()
-    // Shift+Enter sends, as in every message composer of Filigrane (Enter makes a new line); Ctrl+Enter too
-    Shortcut { sequences: ["Shift+Return", "Shift+Enter", "Ctrl+Return", "Ctrl+Enter"]; enabled: compose.current && !compose.minimized; onActivated: compose.submit() }
+    // Ctrl+Enter sends; Enter and Shift+Enter make a new line
+    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: compose.current && !compose.minimized; onActivated: compose.submit() }
     Shortcut { sequences: ["Ctrl+Shift+C"]; enabled: compose.current && !compose.minimized; onActivated: { compose.showCc = true; cc.forceActiveFocus() } }
     Shortcut { sequences: ["Ctrl+Shift+B"]; enabled: compose.current && !compose.minimized; onActivated: { compose.showBcc = true; bcc.forceActiveFocus() } }
     Shortcut { sequences: ["Ctrl+Shift+H"]; enabled: compose.current && !compose.minimized; onActivated: compose.setHtml(!compose.html) }
@@ -461,13 +464,6 @@ Rectangle {
         }
         TextArea {
             id: body
-            // The text area takes Shift+Enter as a new line before any Shortcut sees it: it sends here
-            Keys.onPressed: event => {
-                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ShiftModifier)) {
-                    compose.submit();
-                    event.accepted = true;
-                }
-            }
             width: bodyScroll.width - 14
             // The minimum leaves room for the "…" button only: using quoteBox.height would loop (the quotation's page is placed from body.height)
             height: Math.max(implicitHeight, bodyScroll.height - (compose.hasQuote ? 20 + FiliTheme.space2 : 0) - FiliTheme.space2)
