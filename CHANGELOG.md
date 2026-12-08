@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21.0
+
+- Only Ctrl+Enter sends the message being written; Enter and Shift+Enter make a new line.
+- Reply and Reply All on a message with a reply already started go back to it instead of opening a new one.
+- A reply or forward where nothing was typed is no longer kept as a draft; the Drafts list shows the start of each text.
+- Three empty lines separate what was written from the quoted message.
+
 ## 1.20.0
 
 - Files dragged from the file manager onto a message card are attached. Folders and web links are refused.
