@@ -37,7 +37,10 @@ ApplicationWindow {
         // Tell the compositor too (xdg-activation): niri marks the window urgent, and so does the taskbar
         if (attentionOn && !active) win.alert(0);
     }
-    onActiveChanged: if (active) attentionText = ""
+    onActiveChanged: if (active) {
+        attentionText = "";
+        if (accounts.length > 0 && Date.now() - foldersCountedAt > 120000) countFolders();
+    }
     property bool searchOpen: false
     readonly property bool mainView: !adding && accounts.length > 0
     readonly property bool headerShown: mainView && (showHeader || searchOpen || searchInput.text !== "")
@@ -1013,8 +1016,16 @@ ApplicationWindow {
     // Unread messages of each Gmail category tab ({key: count}) of the current account
     property var categoryCounts: ({})
     function countUnread() {
+        countInboxes();
+        countFolders();
+    }
+    function countInboxes() {
         for (const a of accounts)
             Facteur.countUnread(a.id);
+    }
+    property double foldersCountedAt: 0
+    function countFolders() {
+        foldersCountedAt = Date.now();
         // The accounts on screen only (all of them in the Inbox views). Gmail counts each category (tabs on). The others
         // reload their folders list: it carries the unread count of each folder (one STATUS per folder, one after the
         // other), for the sidebar and the folder tabs
@@ -1025,7 +1036,12 @@ ApplicationWindow {
             else if ((a.provider === "imap" || a.provider === "outlook") && (a.id === account || Object.keys(catMaps[a.id] || {}).length > 0)) Facteur.loadFolders(a.id);
         }
     }
-    Timer { interval: 60000; running: win.accounts.length > 0; repeat: true; triggeredOnStart: true; onTriggered: win.countUnread() }
+    // The inboxes are one light request per account. The folders are one per folder: every ten minutes, and when the window
+    // comes back in front after two
+    Timer {
+        interval: 60000; running: win.accounts.length > 0; repeat: true; triggeredOnStart: true
+        onTriggered: { win.countInboxes(); if (Date.now() - win.foldersCountedAt > 595000) win.countFolders() }
+    }
     function rowOf2(m, acct) {
         return { id: acct ? acct + sep + m.id : m.id, acct: acct || "", date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: win.senderOf(m), email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
     }
