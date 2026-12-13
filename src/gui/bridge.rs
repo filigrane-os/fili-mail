@@ -1601,6 +1601,15 @@ impl qobject::Facteur {
                         .map_or(-1, |n| n.min(i32::MAX as u64) as i32),
                     Err(_) => -1,
                 }
+            } else if account.starts_with("imap:") || account.starts_with("outlook:") {
+                // One STATUS: a search would make the server go through the whole inbox, every minute
+                match session
+                    .dispatch("imap.count", &json!({"accountId": account, "labelId": "INBOX"}))
+                    .await
+                {
+                    Ok(v) => folder_unread::unread_of(&v).map_or(-1, |n| n.min(i32::MAX as u64) as i32),
+                    Err(_) => -1,
+                }
             } else {
                 let params =
                     json!({"account": account, "mailbox": "unread", "query": "", "limit": 1});

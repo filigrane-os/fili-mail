@@ -513,11 +513,7 @@ impl Sync {
                             if let Some(warm) = &inner.warm {
                                 let restart = watch.preload.as_ref().is_none_or(|job| {
                                     job.fingerprint != fingerprint
-                                        || job.refresh_due(interval)
-                                        || (job.finished()
-                                            && !job
-                                                .complete
-                                                .load(std::sync::atomic::Ordering::Acquire))
+                                        || job.refresh_due()
                                 });
                                 if restart {
                                     // Drop invalidates the writer guard before a replacement starts.
