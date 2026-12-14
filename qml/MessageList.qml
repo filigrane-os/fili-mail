@@ -160,7 +160,7 @@ Rectangle {
             HoverHandler { id: rowHover }
             color: model.checked ? FiliTheme.selectionPressed : selected ? FiliTheme.selection : rowHover.hovered ? FiliTheme.hoverFill : "transparent"
             Rectangle { // unread dot: the state is also in the bold sender, colour is never the only signal
-                visible: model.unread && !row.showBox
+                visible: !!model.unread && !row.showBox
                 x: FiliTheme.space3 + 6
                 anchors.verticalCenter: firstLine.verticalCenter
                 width: 8; height: 8; radius: 4
@@ -287,7 +287,7 @@ Rectangle {
             } }
             // Floating actions on the message under the pointer (over its date)
             Rectangle {
-                visible: rowHover.hovered && !model.id.startsWith("draft:")
+                visible: rowHover.hovered && !(model.id || "").startsWith("draft:")
                 anchors { right: parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
                 width: actions.width + 2 * FiliTheme.space1
                 height: 30
