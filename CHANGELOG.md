@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.2
+
+- The message list no longer logs QML errors (`undefined` unread flag or id) while a row is being removed or reused.
+
 ## 1.21.1
 
 - The server is asked far less while nothing happens: an unchanged mailbox is read again every 30 minutes instead of every two, the unread count of an inbox is one light request instead of a search, and the folders are counted every ten minutes or when the window comes back in front. With Proton Mail Bridge, its processor use drops from about 5 % of a core to under 1 %.
