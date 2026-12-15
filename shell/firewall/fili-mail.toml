@@ -1,0 +1,5 @@
+# What Facteur may send to the network, for Douane (fili-firewall; docs/api.md of the distribution, "Firewall").
+# A rule the user gives fili-mail replaces this one.
+allow = "all"
+why = "Fetches and sends your mail (IMAP, SMTP) and signs in to your accounts."
+why_fr = "Relève et envoie votre courrier (IMAP, SMTP) et se connecte à vos comptes."
