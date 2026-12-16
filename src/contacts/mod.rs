@@ -12,6 +12,9 @@ use std::{
 mod favicon;
 mod google;
 mod rolodex;
+mod usage;
+
+pub use usage::record_sent;
 
 const MAX_FILE: u64 = 16 * 1024 * 1024;
 const MAX_CONTACTS: usize = 10000;
@@ -295,7 +298,7 @@ pub fn suggest() -> Result<Value, &'static str> {
             None => collect(&mut book, &name, &email),
         }
     }
-    Ok(sorted(book))
+    Ok(usage::ranked(sorted(book)))
 }
 
 /// Facteur's own book only, without Rolodex: what it gives Rolodex (`fili-mail contacts`), so that what comes from Rolodex

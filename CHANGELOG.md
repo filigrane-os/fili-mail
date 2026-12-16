@@ -2,6 +2,7 @@
 
 ## 1.22.0
 
+- Recipient suggestions offer the addresses you write to most first, counted over your Sent folders.
 - A filter can sort a folder instead of the Inbox (IMAP accounts): for example, job alerts filed in their own folder go to the trash three days after you read them.
 
 ## 1.21.2

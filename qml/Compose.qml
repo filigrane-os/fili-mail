@@ -154,13 +154,16 @@ Rectangle {
         const cut = Math.max(t.lastIndexOf(","), t.lastIndexOf(";"));
         const part = t.slice(cut + 1).trim().toLowerCase();
         if (part.length < 2) { hideSuggest(); return }
-        const starts = [], inside = [];
+        // The book lists the addresses written to most first: they lead, wherever they match
+        const used = [], starts = [], inside = [];
         for (const c of book) {
             const name = (c.name || "").toLowerCase(), mail = (c.email || "").toLowerCase();
-            if (mail.startsWith(part) || name.startsWith(part)) starts.push(c);
-            else if (mail.includes(part) || name.includes(part)) inside.push(c);
+            if (!mail.includes(part) && !name.includes(part)) continue;
+            if (c.uses > 0) used.push(c);
+            else if (mail.startsWith(part) || name.startsWith(part)) starts.push(c);
+            else inside.push(c);
         }
-        matches = starts.concat(inside).slice(0, 6);
+        matches = used.concat(starts, inside).slice(0, 6);
         pick = 0;
         suggestField = matches.length > 0 ? field : null;
     }
