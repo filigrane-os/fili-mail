@@ -262,8 +262,9 @@ FiliDialog {
         id: row
         required property var owner
         required property string list
-        required property int idx
-        readonly property var cond: owner.draft[list][idx]
+        // Named as the Repeater provides it: with required properties, a delegate gets no context `index`
+        required property int index
+        readonly property var cond: owner.draft[list][index]
         readonly property string kind: owner.kindOf(cond.field)
         width: parent ? parent.width : 0
         spacing: FiliTheme.space2
@@ -302,7 +303,7 @@ FiliDialog {
         FiliIconButton {
             name: "x"
             tip: Facteur.tr("Remove")
-            onClicked: row.owner.structure(() => { row.owner.draft[row.list].splice(row.idx, 1) })
+            onClicked: row.owner.structure(() => { row.owner.draft[row.list].splice(row.index, 1) })
         }
     }
 
@@ -498,7 +499,7 @@ FiliDialog {
                         onPicked: v => { dlg.draft.match = v; dlg.draftChanged() }
                     }
                 }
-                Repeater { model: dlg.whenCount; delegate: CondRow { owner: dlg; list: "when"; idx: index } }
+                Repeater { model: dlg.whenCount; delegate: CondRow { owner: dlg; list: "when" } }
                 FiliButton {
                     label: Facteur.tr("Add Condition")
                     onClicked: dlg.structure(() => { dlg.draft.when.push({ field: "from", op: "contains", value: "" }) })
@@ -510,7 +511,7 @@ FiliDialog {
                     font.pixelSize: FiliTheme.sizeSmall
                     color: FiliTheme.muted
                 }
-                Repeater { model: dlg.unlessCount; delegate: CondRow { owner: dlg; list: "unless"; idx: index } }
+                Repeater { model: dlg.unlessCount; delegate: CondRow { owner: dlg; list: "unless" } }
                 FiliButton {
                     label: Facteur.tr("Add Exception")
                     onClicked: dlg.structure(() => { dlg.draft.unless.push({ field: "subject", op: "contains", value: "" }) })
