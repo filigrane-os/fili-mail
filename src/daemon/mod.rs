@@ -7,6 +7,7 @@ mod detect;
 mod filtering;
 mod notify;
 mod state;
+mod usage;
 
 use crate::backend::Session;
 use detect::{Detector, Message};
@@ -157,6 +158,7 @@ async fn serve() {
     // Subscribe before the first watch: its immediate check can finish before it returns.
     let mut events = session.mail_events();
     let new_mail = filtering::start();
+    usage::start();
     let mut watched: HashMap<String, String> = HashMap::new();
     let mut counts: HashMap<String, Value> = HashMap::new();
     let mut detector = Detector::default();

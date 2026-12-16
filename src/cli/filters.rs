@@ -15,7 +15,7 @@ pub(super) enum Filters {
         #[arg(long, value_name = "ID")]
         account: String,
     },
-    /// The inbox messages a filter is about: a saved one by id, or the JSON of one on stdin
+    /// The messages a filter is about: a saved one by id, or the JSON of one on stdin
     Preview {
         id: Option<String>,
         #[arg(long, value_name = "ID")]
@@ -65,6 +65,7 @@ const SCHEMA: &str = r#"{
   "name": "Newsletters, a week after reading",
   "enabled": true,
   "accounts": [],
+  "folder": "",
   "match": "all",
   "delay": "7d",
   "after": "read",
@@ -79,6 +80,7 @@ fn schema() -> Value {
     json!({
         "example": serde_json::from_str::<Value>(SCHEMA).unwrap_or_default(),
         "accounts": "account ids; empty: all",
+        "folder": "the folder whose messages are sorted; empty: the inbox (IMAP accounts only)",
         "match": ["all", "any"],
         "delay": "empty (at once) or a number followed by m, h, d or w",
         "after": {"arrival": "the delay starts when the message arrives", "read": "the delay starts when the message is first seen read"},
@@ -91,7 +93,7 @@ fn schema() -> Value {
         },
         "actions": crate::filters::model::ACTIONS,
         "to": "folder or label name, for move, label and unlabel only",
-        "limits": "inbox only; at most one of move, archive, trash, spam; filters never send, forward or delete for good"
+        "limits": "one source per filter (the inbox or a folder); at most one of move, archive, trash, spam; filters never send, forward or delete for good"
     })
 }
 

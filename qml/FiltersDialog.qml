@@ -110,7 +110,8 @@ FiliDialog {
         if (f.unless && f.unless.length > 0) text += " " + Facteur.tr("unless") + " " + f.unless.map(conditionText).join(" " + Facteur.tr("or") + " ");
         text += "  →  " + f.actions.map(actionText).join(", ");
         const when = delayText(f);
-        return when !== "" ? text + " · " + when : text;
+        if (when !== "") text += " · " + when;
+        return f.folder ? f.folder + ": " + text : text;
     }
     function accountLabel(id) {
         const a = accounts.find(x => x.id === id);
@@ -119,13 +120,14 @@ FiliDialog {
 
     // Draft of the form, from a saved filter or blank
     function blank() {
-        return { id: "", name: "", enabled: true, account: "", accountsRaw: [], match: "all", timing: "now", amount: "7", unit: "d", stop: false, existing: false,
+        return { id: "", name: "", enabled: true, account: "", accountsRaw: [], folder: "", match: "all", timing: "now", amount: "7", unit: "d", stop: false, existing: false,
             when: [{ field: "from", op: "contains", value: "" }], unless: [], actions: [{ kind: "move", to: "" }] };
     }
     function fromFilter(f) {
         const d = blank();
         d.id = f.id; d.name = f.name; d.enabled = f.enabled; d.match = f.match || "all"; d.stop = f.stop === true; d.existing = f.existing === true;
         d.accountsRaw = f.accounts || [];
+        d.folder = f.folder || "";
         d.account = d.accountsRaw.length === 1 ? d.accountsRaw[0] : d.accountsRaw.length > 1 ? "*" : "";
         const m = /^(\d+)([mhdw])$/.exec(f.delay || "");
         d.timing = f.after === "read" ? "read" : m ? "arrival" : "now";
@@ -146,6 +148,7 @@ FiliDialog {
             when: d.when.map(cleanCondition), actions: d.actions.map(a => a.to.trim() !== "" ? { "do": a.kind, to: a.to.trim() } : { "do": a.kind }) };
         if (d.unless.length > 0) f.unless = d.unless.map(cleanCondition);
         if (d.id !== "") f.id = d.id;
+        if (d.folder !== "") f.folder = d.folder;
         f.accounts = d.account === "" ? [] : d.account === "*" ? d.accountsRaw : [d.account];
         const n = parseInt(d.amount, 10);
         f.delay = d.timing !== "now" && n > 0 ? n + d.unit : "";
@@ -228,8 +231,8 @@ FiliDialog {
                 dlg.busy = false;
                 if (r.error) { dlg.error = dlg.errorText(r.error); return; }
                 const lines = r.messages.slice(0, 5).map(m => m.from + " — " + m.subject);
-                dlg.previewText = r.count === 0 ? Facteur.tr("No message of the Inbox matches.")
-                    : Facteur.tr("%1 messages of the Inbox match (the delay is not counted).").replace("%1", r.count) + "\n" + lines.join("\n");
+                dlg.previewText = r.count === 0 ? Facteur.tr("No message matches.")
+                    : Facteur.tr("%1 messages match (the delay is not counted).").replace("%1", r.count) + "\n" + lines.join("\n");
             } else if (tag === "run") {
                 dlg.busy = false;
                 if (r.error) dlg.error = dlg.errorText(r.error);
@@ -259,8 +262,9 @@ FiliDialog {
         id: row
         required property var owner
         required property string list
-        required property int idx
-        readonly property var cond: owner.draft[list][idx]
+        // Named as the Repeater provides it: with required properties, a delegate gets no context `index`
+        required property int index
+        readonly property var cond: owner.draft[list][index]
         readonly property string kind: owner.kindOf(cond.field)
         width: parent ? parent.width : 0
         spacing: FiliTheme.space2
@@ -299,7 +303,7 @@ FiliDialog {
         FiliIconButton {
             name: "x"
             tip: Facteur.tr("Remove")
-            onClicked: row.owner.structure(() => { row.owner.draft[row.list].splice(row.idx, 1) })
+            onClicked: row.owner.structure(() => { row.owner.draft[row.list].splice(row.index, 1) })
         }
     }
 
@@ -477,6 +481,16 @@ FiliDialog {
                 }
                 Row {
                     spacing: FiliTheme.space2
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: Facteur.tr("Sort the messages of"); font.family: FiliTheme.font; font.pixelSize: FiliTheme.sizeList; color: FiliTheme.textSecondary }
+                    FiliSelect {
+                        width: 240
+                        model: [{ label: Facteur.tr("Inbox"), value: "" }].concat(dlg.folderModel(dlg.draft.folder))
+                        current: dlg.draft.folder || ""
+                        onPicked: v => { dlg.draft.folder = v; dlg.previewText = ""; dlg.draftChanged() }
+                    }
+                }
+                Row {
+                    spacing: FiliTheme.space2
                     Text { anchors.verticalCenter: parent.verticalCenter; text: Facteur.tr("When the message matches"); font.family: FiliTheme.font; font.pixelSize: FiliTheme.sizeList; color: FiliTheme.textSecondary }
                     FiliSelect {
                         width: 220
@@ -485,7 +499,7 @@ FiliDialog {
                         onPicked: v => { dlg.draft.match = v; dlg.draftChanged() }
                     }
                 }
-                Repeater { model: dlg.whenCount; delegate: CondRow { owner: dlg; list: "when"; idx: index } }
+                Repeater { model: dlg.whenCount; delegate: CondRow { owner: dlg; list: "when" } }
                 FiliButton {
                     label: Facteur.tr("Add Condition")
                     onClicked: dlg.structure(() => { dlg.draft.when.push({ field: "from", op: "contains", value: "" }) })
@@ -497,7 +511,7 @@ FiliDialog {
                     font.pixelSize: FiliTheme.sizeSmall
                     color: FiliTheme.muted
                 }
-                Repeater { model: dlg.unlessCount; delegate: CondRow { owner: dlg; list: "unless"; idx: index } }
+                Repeater { model: dlg.unlessCount; delegate: CondRow { owner: dlg; list: "unless" } }
                 FiliButton {
                     label: Facteur.tr("Add Exception")
                     onClicked: dlg.structure(() => { dlg.draft.unless.push({ field: "subject", op: "contains", value: "" }) })
@@ -536,7 +550,7 @@ FiliDialog {
                     visible: dlg.draft.timing === "read"
                     width: parent.width
                     wrapMode: Text.Wrap
-                    text: dlg.draft.existing ? Facteur.tr("A message already read counts its delay from its own date: the old mail of the Inbox is sorted at once.")
+                    text: dlg.draft.existing ? Facteur.tr("A message already read counts its delay from its own date: old mail is sorted at once.")
                         : Facteur.tr("The delay starts when Facteur first sees the message read; a message already read starts counting now.")
                     font.family: FiliTheme.font
                     font.pixelSize: FiliTheme.sizeSmall
@@ -588,7 +602,7 @@ FiliDialog {
                 Text {
                     width: parent.width
                     wrapMode: Text.Wrap
-                    text: Facteur.tr("A folder or label that does not exist yet is created. Filters only move, label and mark messages of the Inbox.")
+                    text: Facteur.tr("A folder or label to move to that does not exist yet is created. Filters only move, label and mark messages.")
                     font.family: FiliTheme.font
                     font.pixelSize: FiliTheme.sizeSmall
                     color: FiliTheme.muted

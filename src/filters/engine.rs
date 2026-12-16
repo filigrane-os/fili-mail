@@ -11,6 +11,8 @@ const FORGET: u64 = 90 * 86_400;
 #[derive(Clone, Debug, Default)]
 pub struct Message {
     pub id: String,
+    /// The watched folder it was listed from, as the filters name it; empty: the inbox
+    pub folder: String,
     /// Stable name of the message in the state file
     pub key: String,
     pub from: Vec<(String, String)>,
@@ -51,6 +53,7 @@ impl Message {
             .unwrap_or(0);
         Some(Self {
             key,
+            folder: String::new(),
             from: vec![person(&row["from"])],
             to: people(&row["to"]),
             cc: people(&row["cc"]),
@@ -240,7 +243,7 @@ pub fn plan<'a>(
         let track = tracks.get(&m.key).unwrap_or(&none);
         for filter in filters
             .iter()
-            .filter(|f| f.enabled && f.applies_to(account))
+            .filter(|f| f.enabled && f.applies_to(account) && f.folder == m.folder)
         {
             if matches(filter, m) != Some(true) {
                 continue;
@@ -281,6 +284,25 @@ mod tests {
 
     fn message(from: &str, unread: bool) -> Message {
         Message::from_row(&json!({"id":"1:INBOX","from":{"email":from},"subject":"Weekly digest","unread":unread,"date":"2026-01-01T00:00:00.000Z"})).unwrap()
+    }
+
+    #[test]
+    fn a_filter_only_sorts_the_folder_it_watches() {
+        let watching = Filter {
+            folder: "Folders/Jobs".into(),
+            delay: String::new(),
+            ..filter()
+        };
+        let filters = [watching];
+        let inbox = message("a@news.example", false);
+        let filed = Message {
+            folder: "Folders/Jobs".into(),
+            ..inbox.clone()
+        };
+        let mut tracks = Tracks::new();
+        observe(&mut tracks, &[inbox.clone()], DAY);
+        assert!(plan(&filters, "a", &[inbox], &tracks, DAY).is_empty());
+        assert_eq!(plan(&filters, "a", &[filed], &tracks, DAY).len(), 1);
     }
 
     #[test]
