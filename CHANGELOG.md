@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.22.0
+
+- A filter can sort a folder instead of the Inbox (IMAP accounts): for example, job alerts filed in their own folder go to the trash three days after you read them.
+
 ## 1.21.2
 
 - The message list no longer logs QML errors (`undefined` unread flag or id) while a row is being removed or reused.

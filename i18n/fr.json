@@ -374,14 +374,15 @@
  "This kind of account cannot be searched for a link.": "Ce type de compte ne permet pas de retrouver un lien.",
  "Carnet is not installed.": "Carnet n’est pas installé.",
  "Carnet could not write the note.": "Carnet n’a pas pu écrire la note.",
- "%1 messages of the Inbox match (the delay is not counted).": "%1 messages de la boîte de réception correspondent (le délai n’est pas compté).",
+ "%1 messages match (the delay is not counted).": "%1 messages correspondent (sans compter le délai).",
  "%1 messages sorted.": "%1 messages triés.",
  "A filter moves a message only once: keep one of move, archive, trash and spam.": "Un filtre ne déplace un message qu’une fois : gardez une seule action parmi déplacer, archiver, corbeille et spam.",
  "A filter sorts the Inbox by itself: for example, mail from a sender goes to a folder a week after you read it. Make one with New Filter, or describe it to Lia.": "Un filtre trie la boîte de réception tout seul : par exemple, les mails d’un expéditeur vont dans un dossier une semaine après que vous les avez lus. Créez-en un avec Nouveau filtre, ou décrivez-le à Lia.",
- "A folder or label that does not exist yet is created. Filters only move, label and mark messages of the Inbox.": "Un dossier ou un libellé qui n’existe pas encore est créé. Les filtres déplacent, étiquettent et marquent seulement les messages de la boîte de réception.",
+ "A folder or label to move to that does not exist yet is created. Filters only move, label and mark messages.": "Un dossier ou un libellé de destination qui n’existe pas encore est créé. Les filtres déplacent, étiquettent et marquent seulement les messages.",
  "Act": "Agir",
  "Add Action": "Ajouter une action",
  "Add Condition": "Ajouter une condition",
+ "Sort the messages of": "Trier les messages de",
  "Add Exception": "Ajouter une exception",
  "Add label": "Ajouter un libellé",
  "After I read the message": "Après que j’ai lu le message",
@@ -413,7 +414,7 @@
  "Name of the filter": "Nom du filtre",
  "New Filter": "Nouveau filtre",
  "No": "Non",
- "No message of the Inbox matches.": "Aucun message de la boîte de réception ne correspond.",
+ "No message matches.": "Aucun message ne correspond.",
  "Nothing to sort now.": "Rien à trier pour l’instant.",
  "Preview": "Aperçu",
  "Remove label": "Retirer le libellé",
@@ -450,5 +451,5 @@
  "unless": "sauf si",
  "weeks": "semaines",
  "Include old mail already read": "Inclure les anciens mails déjà lus",
- "A message already read counts its delay from its own date: the old mail of the Inbox is sorted at once.": "Un message déjà lu compte son délai à partir de sa propre date : les anciens mails de la boîte de réception sont triés tout de suite."
+ "A message already read counts its delay from its own date: old mail is sorted at once.": "Un message déjà lu compte son délai depuis sa propre date : les anciens mails sont triés aussitôt."
 }

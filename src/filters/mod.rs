@@ -1,4 +1,4 @@
-//! Filters: rules that sort the inbox, at once or some time after a message arrives or is read.
+//! Filters: rules that sort the inbox (or a folder), at once or some time after a message arrives or is read.
 //! One implementation for the daemon, the window, the command line and the assistant, through `filters.*` methods.
 //! Filters only move, label and mark: they never send, forward or delete for good.
 pub mod engine;
@@ -73,7 +73,7 @@ async fn check_folders(
     create: bool,
 ) -> Result<(), &'static str> {
     let actions: Vec<_> = filter.actions.iter().filter(|a| a.needs_folder()).collect();
-    if actions.is_empty() {
+    if actions.is_empty() && filter.folder.is_empty() {
         return Ok(());
     }
     for account in run::accounts()
@@ -81,6 +81,17 @@ async fn check_folders(
         .iter()
         .filter(|a| filter.applies_to(&a.id))
     {
+        // The watched folder is never created: a mistyped one would be watched empty for ever
+        if !filter.folder.is_empty() {
+            if !matches!(account.provider.as_str(), "imap" | "outlook") {
+                return Err("filter_unsupported");
+            }
+            if run::find_folder(&run::folders(session, account).await?, &filter.folder, false)
+                .is_none()
+            {
+                return Err("filter_folder_unknown");
+            }
+        }
         for action in &actions {
             let label = action.kind != "move";
             let imap = matches!(account.provider.as_str(), "imap" | "outlook");
