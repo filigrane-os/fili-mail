@@ -577,16 +577,21 @@ ApplicationWindow {
         notice = "";
         Facteur.send(key, acc, JSON.stringify(outgoing));
     }
+    // Only while the delay runs: once released (Send Now), the message is on its way and cannot be taken back
     function undoSend() {
         const p = lastPending;
-        if (p && p.sendId !== "") Facteur.undoSend(p.key, p.account, p.sendId);
+        if (p && p.sendId !== "" && p.due > 0) Facteur.undoSend(p.key, p.account, p.sendId);
     }
+    // The outbox releases what it holds at once. The band follows: no countdown nor Undo any more, "Sending to …" until
+    // `sent` comes (the server may take a few seconds). A message not in the outbox yet (no sendId) keeps its own delay.
     function sendNow() {
         const done = {};
         for (let i = 0; i < pendingSends.count; i++) {
-            const acc = pendingSends.get(i).account;
-            if (!done[acc]) { done[acc] = true; Facteur.sendNow(acc) }
+            const p = pendingSends.get(i);
+            if (p.sendId !== "") pendingSends.setProperty(i, "due", 0);
+            if (!done[p.account]) { done[p.account] = true; Facteur.sendNow(p.account) }
         }
+        pendingRevision++;
     }
     // Quitting with messages in the outbox: they leave first (a queued message is never sent by a later run)
     property bool quitting: false
@@ -1653,7 +1658,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+B"; enabled: !win.composing && !win.adding; onActivated: sideState.toggle() }
     Shortcut { sequences: ["Ctrl+Q", "Ctrl+W"]; onActivated: win.quit() }
     // Take back the message just sent (a text field being edited keeps Ctrl+Z for itself)
-    Shortcut { sequence: "Ctrl+Z"; enabled: win.lastPending !== null && win.lastPending.sendId !== ""; onActivated: win.undoSend() }
+    Shortcut { sequence: "Ctrl+Z"; enabled: win.lastPending !== null && win.lastPending.sendId !== "" && win.lastPending.due > 0; onActivated: win.undoSend() }
     // Keyboard: the three panes (F6 / Shift+F6 go round them, Alt+1 2 3 go straight), the tabs, the filter, the layout
     Shortcut { sequences: ["F6"]; enabled: !win.adding && win.account !== ""; onActivated: win.focusPane(win.pane + 1) }
     Shortcut { sequences: ["Shift+F6"]; enabled: !win.adding && win.account !== ""; onActivated: win.focusPane(win.pane - 1) }
