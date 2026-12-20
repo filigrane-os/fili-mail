@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.22.1
+
+- Send Now visibly sends: the band stops counting down and shows "Sending to ..." once the message is released, and Undo only acts while the delay runs.
+- Fewer requests for unread counts: Gmail preview messages are read once while they stay unread, and the window uses the daemon's recent count instead of asking the server every minute.
+
 ## 1.22.0
 
 - The conditions of a filter show again in its form.
