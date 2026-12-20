@@ -577,6 +577,33 @@ async fn delayed_undo_is_authoritative_and_never_invokes_executor() {
     );
 }
 #[tokio::test]
+async fn send_now_releases_a_message_waiting_out_the_window_delay_at_once() {
+    // The window's Send Now: the worker sleeps until the message is due (10 s), the flush wakes it
+    let dir = Temp::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let outbox = Outbox::with_root(
+        Arc::new(move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(json!({"id":"delivered"})) })
+        }),
+        Some(dir.0.clone()),
+    );
+    outbox
+        .call("outbox.enqueue", &enqueue("now", "a@example.org", 10))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(state(&outbox, "now", "a@example.org").await, "queued");
+    let flushed = outbox
+        .call("outbox.flush", &json!({"accountId":"a@example.org"}))
+        .await
+        .unwrap();
+    assert_eq!(flushed["snapshot"]["entries"][0]["dueAt"], 0);
+    wait_state(&outbox, "now", "a@example.org", "sent").await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+#[tokio::test]
 async fn serial_order_and_duplicate_ids_do_not_send_twice() {
     let dir = Temp::new();
     let order = Arc::new(Mutex::new(vec![]));

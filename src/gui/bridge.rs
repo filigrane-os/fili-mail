@@ -328,6 +328,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "countUnread"]
         fn count_unread(self: Pin<&mut Facteur>, account: &QString);
+        // The same, from the daemon's recent count when it has one (the minute timer): no request to the server then
+        #[qinvokable]
+        #[cxx_name = "countUnreadKept"]
+        fn count_unread_kept(self: Pin<&mut Facteur>, account: &QString);
         #[qsignal]
         #[cxx_name = "unreadCounted"]
         fn unread_counted(self: Pin<&mut Facteur>, account: &QString, count: i32);
@@ -492,6 +496,20 @@ fn folder_counts() -> &'static Mutex<HashMap<String, HashMap<String, u64>>> {
 fn counting() -> &'static Mutex<std::collections::HashSet<String>> {
     static COUNTING: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
     COUNTING.get_or_init(Default::default)
+}
+
+/// When the window last had the unread count of an inbox from the server (ms since the epoch), per account: a count of the
+/// daemon made before it is older (a message just read here would come back as unread)
+fn server_counted() -> &'static Mutex<HashMap<String, u64>> {
+    static COUNTED: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+    COUNTED.get_or_init(Default::default)
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 // One engine for the window: the same Session the daemon and the CLI use, on its own runtime
@@ -1581,10 +1599,33 @@ impl qobject::Facteur {
     }
 
     pub fn count_unread(self: Pin<&mut Self>, account: &QString) {
-        let account = account.to_string();
+        self.count_inbox(account.to_string(), false);
+    }
+
+    pub fn count_unread_kept(self: Pin<&mut Self>, account: &QString) {
+        self.count_inbox(account.to_string(), true);
+    }
+
+    fn count_inbox(self: Pin<&mut Self>, account: String, kept: bool) {
         let qt = self.qt_thread();
+        if kept {
+            // The daemon checks every inbox already (and IMAP pushes its changes): its count, when recent, spares a request
+            let since = server_counted()
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&account).copied())
+                .unwrap_or(0);
+            if let Some(n) =
+                fili_mail::daemon::kept_unread(&account, since, fili_mail::daemon::KEPT_MAX_AGE_MS)
+            {
+                let count = n.min(i32::MAX as u64) as i32;
+                let _ = qt.queue(move |f| f.unread_counted(&QString::from(&account), count));
+                return;
+            }
+        }
         let (runtime, session) = engine();
         runtime.spawn(async move {
+            let asked = now_ms();
             // Gmail (plain address as id) keeps an exact unread count on the INBOX label: one light request. Its list
             // estimate is only a rough figure (201 for 1 unread message). Elsewhere one message is enough: the answer
             // carries the number of unread ones.
@@ -1620,6 +1661,11 @@ impl qobject::Facteur {
                     Err(_) => -1,
                 }
             };
+            if count >= 0 {
+                if let Ok(mut m) = server_counted().lock() {
+                    m.insert(account.clone(), asked);
+                }
+            }
             let _ = qt.queue(move |f| f.unread_counted(&QString::from(&account), count));
         });
     }

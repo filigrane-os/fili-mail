@@ -143,6 +143,54 @@ where
     }
 }
 
+/// The unread messages shown in the preview, kept by id between two checks. A Gmail message's headers never change, and
+/// one listed as unread is unread: an unchanged mailbox then costs the listing alone, not one more read per preview
+/// message at every check.
+#[derive(Clone, Default)]
+pub(crate) struct Previews(Arc<Mutex<HashMap<(String, String), Value>>>);
+
+impl Previews {
+    /// The messages of `ids`, in order: the kept ones as they are, the others through `read`. Only the messages of the
+    /// current preview stay kept for the account, so it holds a few per account at most.
+    pub(crate) async fn read<F, Fut>(
+        &self,
+        account: &str,
+        ids: &[Value],
+        read: F,
+    ) -> Result<Vec<Value>, &'static str>
+    where
+        F: Fn(Value) -> Fut,
+        Fut: std::future::Future<Output = Result<Value, &'static str>>,
+    {
+        let key = |id: &Value| {
+            (
+                account.to_owned(),
+                id.as_str().map_or_else(|| id.to_string(), str::to_owned),
+            )
+        };
+        let kept: Vec<Option<Value>> = {
+            let cache = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            ids.iter().map(|id| cache.get(&key(id)).cloned()).collect()
+        };
+        let fetched = try_join_all(ids.iter().zip(&kept).map(|(id, kept)| {
+            let read = &read;
+            async move {
+                match kept {
+                    Some(message) => Ok(message.clone()),
+                    None => read(id.clone()).await,
+                }
+            }
+        }))
+        .await?;
+        let mut cache = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        cache.retain(|(owner, _), _| owner != account);
+        for (id, message) in ids.iter().zip(&fetched) {
+            cache.insert(key(id), message.clone());
+        }
+        Ok(fetched)
+    }
+}
+
 /// IMAP and Outlook idle on INBOX; every other provider only polls here (Graph change notifications
 /// need a public endpoint, so Microsoft 365 is poll-only too).
 fn provider_push(account: String, trigger: Arc<Notify>) -> Option<BoxFuture<'static, ()>> {
@@ -158,9 +206,11 @@ impl Sync {
         queries: Arc<crate::cache::query::QueryCache>,
     ) -> Self {
         let warm = preload::production(gmail.clone(), jmap.clone(), queries);
+        let previews = Previews::default();
         let mut sync = Self::with_checker(Arc::new(move |account, query| {
             let gmail = gmail.clone();
             let jmap = jmap.clone();
+            let previews = previews.clone();
             Box::pin(async move {
                 if account.starts_with("jmap:") {
                     return jmap.check(&account).await;
@@ -224,19 +274,20 @@ impl Sync {
                     }
                 })
                 .await?;
-                let messages = try_join_all(ids.iter().map(|id| {
-                    let gmail = &gmail;
-                    let account = &account;
-                    async move {
-                        gmail
-                            .call(
-                                "gmail.read",
-                                &json!({"accountId":account,"id":id,"full":false}),
-                            )
-                            .await
-                    }
-                }))
-                .await?;
+                let messages = previews
+                    .read(&account, &ids, |id| {
+                        let gmail = gmail.clone();
+                        let account = account.clone();
+                        async move {
+                            gmail
+                                .call(
+                                    "gmail.read",
+                                    &json!({"accountId":account,"id":id,"full":false}),
+                                )
+                                .await
+                        }
+                    })
+                    .await?;
                 Ok(json!({"estimate":estimate,"messages":messages}))
             })
         }));
@@ -512,8 +563,7 @@ impl Sync {
                                 snapshot["fingerprint"].as_str().unwrap_or("").to_owned();
                             if let Some(warm) = &inner.warm {
                                 let restart = watch.preload.as_ref().is_none_or(|job| {
-                                    job.fingerprint != fingerprint
-                                        || job.refresh_due()
+                                    job.fingerprint != fingerprint || job.refresh_due()
                                 });
                                 if restart {
                                     // Drop invalidates the writer guard before a replacement starts.
@@ -648,6 +698,56 @@ mod tests {
         assert_eq!(total, 5);
         assert_eq!(preview, vec![json!("a"), json!("b"), json!("c")]);
         assert_eq!(*asked.lock().unwrap(), vec!["", "p2"]);
+    }
+
+    // An unchanged unread mailbox costs the listing alone: the preview messages read at the previous check are kept,
+    // a new unread message is read once, and one that left the preview is dropped.
+    #[tokio::test]
+    async fn preview_messages_are_read_once_while_they_stay_unread() {
+        let previews = Previews::default();
+        let reads = Arc::new(Mutex::new(Vec::new()));
+        let read = |id: Value| {
+            reads.lock().unwrap().push(id.as_str().unwrap().to_owned());
+            async move { Ok(json!({"id":id,"subject":"s"})) }
+        };
+        let first = previews
+            .read("a@x.org", &[json!("m1"), json!("m2"), json!("m3")], read)
+            .await
+            .unwrap();
+        assert_eq!(first.len(), 3);
+        for _ in 0..5 {
+            let again = previews
+                .read("a@x.org", &[json!("m1"), json!("m2"), json!("m3")], read)
+                .await
+                .unwrap();
+            assert_eq!(again, first);
+        }
+        assert_eq!(*reads.lock().unwrap(), ["m1", "m2", "m3"]);
+        // New mail on top: only it is read; m3 left the preview and is not kept
+        let next = previews
+            .read("a@x.org", &[json!("m0"), json!("m1"), json!("m2")], read)
+            .await
+            .unwrap();
+        assert_eq!(next[0]["id"], "m0");
+        assert_eq!(*reads.lock().unwrap(), ["m1", "m2", "m3", "m0"]);
+        previews
+            .read("a@x.org", &[json!("m3")], read)
+            .await
+            .unwrap();
+        assert_eq!(reads.lock().unwrap().last().unwrap(), "m3");
+        // Another account's messages are its own
+        previews
+            .read("b@y.org", &[json!("m0")], read)
+            .await
+            .unwrap();
+        assert_eq!(reads.lock().unwrap().len(), 6);
+        // A failed read keeps nothing new and fails the check, as before
+        let failing = previews
+            .read("a@x.org", &[json!("m9")], |_| async {
+                Err("gmail_http_failed")
+            })
+            .await;
+        assert_eq!(failing, Err("gmail_http_failed"));
     }
 
     #[tokio::test]
