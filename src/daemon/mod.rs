@@ -8,6 +8,7 @@ mod filtering;
 mod notify;
 mod state;
 mod usage;
+pub use state::{KEPT_MAX_AGE_MS, kept_unread};
 
 use crate::backend::Session;
 use detect::{Detector, Message};
@@ -191,6 +192,8 @@ async fn serve() {
                 counts.insert(account.clone(), json!({
                     "unread": unread,
                     "error": snapshot["error"].as_str().unwrap_or(""),
+                    // When it was counted: the window shows a recent count instead of asking the server again
+                    "checkedAt": snapshot["checkedAt"],
                 }));
                 state::write(&watched, &counts, recent.make_contiguous());
                 let changed = detector.changed(&account, snapshot);

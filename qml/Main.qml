@@ -1024,9 +1024,12 @@ ApplicationWindow {
         countInboxes();
         countFolders();
     }
-    function countInboxes() {
-        for (const a of accounts)
-            Facteur.countUnread(a.id);
+    // kept: the daemon's recent count is enough (the minute timer), otherwise the server is asked (a refresh, a change)
+    function countInboxes(kept) {
+        for (const a of accounts) {
+            if (kept) Facteur.countUnreadKept(a.id);
+            else Facteur.countUnread(a.id);
+        }
     }
     property double foldersCountedAt: 0
     function countFolders() {
@@ -1041,11 +1044,11 @@ ApplicationWindow {
             else if ((a.provider === "imap" || a.provider === "outlook") && (a.id === account || Object.keys(catMaps[a.id] || {}).length > 0)) Facteur.loadFolders(a.id);
         }
     }
-    // The inboxes are one light request per account. The folders are one per folder: every ten minutes, and when the window
-    // comes back in front after two
+    // The inboxes: the daemon's count when it checked them lately (no request), else one light request per account. The
+    // folders are one per folder: every ten minutes, and when the window comes back in front after two
     Timer {
         interval: 60000; running: win.accounts.length > 0; repeat: true; triggeredOnStart: true
-        onTriggered: { win.countInboxes(); if (Date.now() - win.foldersCountedAt > 595000) win.countFolders() }
+        onTriggered: { win.countInboxes(true); if (Date.now() - win.foldersCountedAt > 595000) win.countFolders() }
     }
     function rowOf2(m, acct) {
         return { id: acct ? acct + sep + m.id : m.id, acct: acct || "", date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: win.senderOf(m), email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };

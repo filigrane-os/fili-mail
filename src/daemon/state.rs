@@ -22,12 +22,57 @@ pub fn render(
                 .get(id)
                 .cloned()
                 .unwrap_or_else(|| json!({"unread":0,"error":""}));
-            json!({"id":id,"email":email,"unread":count["unread"],"error":count["error"]})
+            json!({"id":id,"email":email,"unread":count["unread"],"error":count["error"],"checkedAt":count["checkedAt"]})
         })
         .collect();
     accounts.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     let total: u64 = accounts.iter().filter_map(|a| a["unread"].as_u64()).sum();
     json!({"total":total,"updatedAt":now,"accounts":accounts})
+}
+
+/// How old a count of the daemon may be for the window to show it instead of asking the server: the daemon checks every
+/// two minutes (IMAP also when the server pushes a change), so an older one means it stopped.
+pub const KEPT_MAX_AGE_MS: u64 = 180_000;
+
+/// The inbox unread count the daemon last checked for `account`, when the window may use it instead of asking the server
+/// itself: checked without error less than `max_age_ms` ago, and after `newer_than_ms` (the window's own last count, made
+/// after a change of its own: the daemon's figure is older until its next check). Gmail (its exact INBOX counter) and
+/// IMAP (STATUS INBOX UNSEEN) only: the daemon counts there exactly as the window does.
+pub fn kept_unread(account: &str, newer_than_ms: u64, max_age_ms: u64) -> Option<u64> {
+    let body = fs::read(path()?).ok()?;
+    let state: Value = serde_json::from_slice(&body).ok()?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    kept_unread_in(&state, account, now, newer_than_ms, max_age_ms)
+}
+
+fn kept_unread_in(
+    state: &Value,
+    account: &str,
+    now_ms: u64,
+    newer_than_ms: u64,
+    max_age_ms: u64,
+) -> Option<u64> {
+    let same_count =
+        !account.contains(':') || account.starts_with("imap:") || account.starts_with("outlook:");
+    if !same_count {
+        return None;
+    }
+    let entry = state["accounts"]
+        .as_array()?
+        .iter()
+        .find(|a| a["id"] == account)?;
+    if !entry["error"].as_str().is_some_and(str::is_empty) {
+        return None;
+    }
+    let checked = entry["checkedAt"].as_u64()?;
+    (checked > newer_than_ms
+        && checked <= now_ms.saturating_add(5_000)
+        && now_ms.saturating_sub(checked) < max_age_ms)
+        .then(|| entry["unread"].as_u64())
+        .flatten()
 }
 
 /// `~/.local/state/alerts/mail` (one `sender<TAB>subject` line per recent message) and
@@ -109,5 +154,43 @@ mod tests {
         let out = render(&watched, &counts, 9);
         assert_eq!(out["total"], 5);
         assert_eq!(out["accounts"][0]["error"], "gmail_http_failed");
+    }
+
+    #[test]
+    fn the_window_uses_a_recent_count_of_the_daemon_and_asks_the_server_otherwise() {
+        let watched = HashMap::from([
+            ("imap:a@x.org".into(), "a@x.org".into()),
+            ("b@y.org".into(), "b@y.org".into()),
+            ("jmap:c@z.org".into(), "c@z.org".into()),
+            ("imap:d@x.org".into(), "d@x.org".into()),
+        ]);
+        let counts = HashMap::from([
+            (
+                "imap:a@x.org".into(),
+                json!({"unread":2,"error":"","checkedAt":100_000}),
+            ),
+            (
+                "b@y.org".into(),
+                json!({"unread":3,"error":"gmail_http_failed","checkedAt":100_000}),
+            ),
+            (
+                "jmap:c@z.org".into(),
+                json!({"unread":4,"error":"","checkedAt":100_000}),
+            ),
+        ]);
+        let state = render(&watched, &counts, 100);
+        let kept =
+            |account, now, newer| kept_unread_in(&state, account, now, newer, KEPT_MAX_AGE_MS);
+        // Checked a minute ago: no request
+        assert_eq!(kept("imap:a@x.org", 160_000, 0), Some(2));
+        // The daemon stopped: ask the server
+        assert_eq!(kept("imap:a@x.org", 100_000 + KEPT_MAX_AGE_MS, 0), None);
+        // The window counted after a change of its own, the daemon has not checked since
+        assert_eq!(kept("imap:a@x.org", 160_000, 120_000), None);
+        // A failed check, a provider the daemon counts differently, an account not checked yet, an unknown one
+        assert_eq!(kept("b@y.org", 160_000, 0), None);
+        assert_eq!(kept("jmap:c@z.org", 160_000, 0), None);
+        assert_eq!(kept("imap:d@x.org", 160_000, 0), None);
+        assert_eq!(kept("imap:e@x.org", 160_000, 0), None);
     }
 }
