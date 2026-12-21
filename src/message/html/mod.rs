@@ -16,9 +16,11 @@ mod tests;
 mod tree;
 pub use policy::decode as decode_entities;
 pub use policy::is_public_url;
+#[allow(clippy::wildcard_imports)] // re-exports the policy helpers to this module
 use policy::*;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use std::fmt::Write as _;
 pub use tree::{Attr, Node, parse, serialize};
 pub(crate) use tree::{MAX_DEPTH, MAX_NODES};
 
@@ -73,9 +75,9 @@ pub fn rows<'a>(n: &'a Node, out: &mut Vec<&'a Node>) {
             continue;
         }
         if c.name == "tr" {
-            out.push(c)
+            out.push(c);
         }
-        rows(c, out)
+        rows(c, out);
     }
 }
 pub fn grid(n: &Node) -> bool {
@@ -97,7 +99,7 @@ fn as_block(n: &mut Node) {
     n.name = "div".into();
     n.attrs.clear();
     if !style.is_empty() {
-        n.set("style", &style)
+        n.set("style", &style);
     }
 }
 fn flatten_parts(n: &mut Node) {
@@ -107,7 +109,7 @@ fn flatten_parts(n: &mut Node) {
         }
         flatten_parts(c);
         if table_part(&c.name) {
-            as_block(c)
+            as_block(c);
         }
     }
 }
@@ -124,7 +126,7 @@ fn flatten_tables(n: &mut Node, limit: usize, depth: usize) {
         flatten_tables(c, limit, depth + usize::from(keep));
         if !keep {
             flatten_parts(c);
-            as_block(c)
+            as_block(c);
         }
     }
 }
@@ -154,9 +156,9 @@ fn collapse(n: &mut Node) {
                 }
             }
         }
-        kept.push(c)
+        kept.push(c);
     }
-    n.children = kept
+    n.children = kept;
 }
 fn colour_attr(n: &str) -> bool {
     matches!(n, "bgcolor" | "bordercolor" | "color")
@@ -194,31 +196,38 @@ fn clean_attrs(n: &mut Node, colors: bool, layout: bool, styles: Vec<(String, St
     let is_img = n.name == "img";
     let is_link = n.name == "a";
     n.attrs.retain(|a| {
-        re!(r"^[a-z_:][a-z0-9_.:-]*$").is_match(&a.name)
-            && !resource(&a.name)
-            && !(a.name.ends_with(":href") || (a.name == "href" && !is_link))
-            && !(a.name == "src" && !is_img)
-            && !(colour_attr(&a.name) && !colors)
-            && !re!(r"^on[a-z]+$").is_match(&a.name)
-            && !(a.name == "href" && !safe_href(a.value.as_deref().unwrap_or("")))
-            && !(centre
-                && a.name == "align"
-                && re!(r"(?i)^center\b").is_match(a.value.as_deref().unwrap_or("")))
-            && seen.insert(a.name.clone())
+        let value = a.value.as_deref().unwrap_or("");
+        let dropped = !re!(r"^[a-z_:][a-z0-9_.:-]*$").is_match(&a.name)
+            || resource(&a.name)
+            || a.name.ends_with(":href")
+            || (a.name == "href" && (!is_link || !safe_href(value)))
+            || (a.name == "src" && !is_img)
+            || (colour_attr(&a.name) && !colors)
+            || re!(r"^on[a-z]+$").is_match(&a.name)
+            || (centre && a.name == "align" && re!(r"(?i)^center\b").is_match(value));
+        // Last: only a kept attribute claims its name
+        !dropped && seen.insert(a.name.clone())
     });
     if n.has("style") {
         let kept = styles
             .into_iter()
             .filter(|(k, v)| {
-                !(!colors && colour_style(k))
-                    && !(centre && k == "text-align" && re!(r"(?i)^center\b").is_match(v))
-                    && !v.to_ascii_lowercase().contains("url")
-                    && !v.contains('\\')
+                let dropped = (!colors && colour_style(k))
+                    || (centre && k == "text-align" && re!(r"(?i)^center\b").is_match(v))
+                    || v.to_ascii_lowercase().contains("url")
+                    || v.contains('\\');
+                !dropped
             })
             .collect::<Vec<_>>();
-        set_style(n, &kept)
+        set_style(n, &kept);
     }
 }
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
 fn bounded_option(options: &Value, key: &str, default: usize, cap: usize) -> usize {
     let Some(value) = options.get(key) else {
         return default;
@@ -307,7 +316,7 @@ impl<'a> Images<'a> {
                     return false;
                 }
                 if self.loadable < self.limit {
-                    self.loadable += 1
+                    self.loadable += 1;
                 }
                 let prepared = self.prepared(&source);
                 if !self.allowed() || prepared.is_empty() {
@@ -369,7 +378,7 @@ fn clean(n: &mut Node, images: &mut Images<'_>, colors: bool, layout: bool) {
             continue;
         }
         if c.name == "center" {
-            c.name = "div".into()
+            c.name = "div".into();
         }
         let styles = declarations(c.attr("style"));
         if !tree::void(&c.name) && hidden(&styles) {
@@ -381,7 +390,7 @@ fn clean(n: &mut Node, images: &mut Images<'_>, colors: bool, layout: bool) {
                 && !tracking(&c)
                 && !images.sources.iter().any(|s| s == source)
             {
-                images.sources.push(source.into())
+                images.sources.push(source.into());
             }
         }
         for (key, value) in &styles {
@@ -390,13 +399,13 @@ fn clean(n: &mut Node, images: &mut Images<'_>, colors: bool, layout: bool) {
                 && !c.has(key)
                 && let Some(caps) = re!(r"(?i)^(\d+(?:\.\d+)?)px$").captures(value)
             {
-                c.set(key, &caps[1])
+                c.set(key, &caps[1]);
             }
             if key == "direction"
                 && !c.has("dir")
                 && matches!(value.trim().to_ascii_lowercase().as_str(), "ltr" | "rtl")
             {
-                c.set("dir", &value.trim().to_ascii_lowercase())
+                c.set("dir", &value.trim().to_ascii_lowercase());
             }
         }
         clean_attrs(&mut c, colors, layout, styles);
@@ -412,11 +421,11 @@ fn clean(n: &mut Node, images: &mut Images<'_>, colors: bool, layout: bool) {
                         || !re!(r"(?i)^0(?:\.0+)?(?:px|pt|%|em|rem)?$").is_match(v)
                 })
                 .collect::<Vec<_>>();
-            set_style(&mut c, &styles)
+            set_style(&mut c, &styles);
         }
-        kept.push(c)
+        kept.push(c);
     }
-    n.children = kept
+    n.children = kept;
 }
 pub fn measure(n: &Node, html: &str) -> Value {
     fn walk(
@@ -433,13 +442,13 @@ pub fn measure(n: &Node, html: &str) -> Value {
             }
             *tags += 1;
             if c.name == "img" {
-                *images += 1
+                *images += 1;
             }
             let d = depth + usize::from(c.name == "table");
             if c.name == "table" {
-                *tables += 1
+                *tables += 1;
             }
-            deepest = deepest.max(walk(c, d, tags, images, tables))
+            deepest = deepest.max(walk(c, d, tags, images, tables));
         }
         deepest
     }
@@ -448,7 +457,7 @@ pub fn measure(n: &Node, html: &str) -> Value {
     json!({"length":html.encode_utf16().count(),"tags":tags,"images":images,"tables":tables,"tableDepth":depth})
 }
 pub fn too_heavy(size: &Value) -> bool {
-    size["length"].as_u64().unwrap_or(0) > 120000
+    size["length"].as_u64().unwrap_or(0) > 120_000
         || size["tags"].as_u64().unwrap_or(0) > 2500
         || size["tables"].as_u64().unwrap_or(0) > 60
         || size["tableDepth"].as_u64().unwrap_or(0) > 4
@@ -490,7 +499,7 @@ pub fn read_plain(n: &Node) -> Value {
         for c in &n.children {
             if c.kind == "text" {
                 if !c.raw {
-                    text.push_str(&decode(&source_space(&c.text)))
+                    text.push_str(&decode(&source_space(&c.text)));
                 }
                 continue;
             }
@@ -502,7 +511,7 @@ pub fn read_plain(n: &Node) -> Value {
                     continue;
                 }
                 images.push(c.attr("src").into());
-                text.push_str(&format!("[image {}]", images.len()));
+                let _ = write!(text, "[image {}]", images.len());
                 continue;
             }
             if c.name == "br" {
@@ -510,11 +519,11 @@ pub fn read_plain(n: &Node) -> Value {
                 continue;
             }
             if c.name == "li" {
-                text.push_str("• ")
+                text.push_str("• ");
             }
             walk(c, text, images);
             if block(&c.name) || matches!(c.name.as_str(), "td" | "th") {
-                text.push('\n')
+                text.push('\n');
             }
         }
     }
@@ -555,7 +564,7 @@ pub fn sanitize(source: &str, options: &Value) -> Result<Value, &'static str> {
             &mut root,
             bounded_option(options, "keepTableDepth", 2, 128),
             0,
-        )
+        );
     }
     if !layout {
         collapse(&mut root);

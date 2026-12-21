@@ -1,4 +1,6 @@
 //! The explicit loopback self-signed-certificate exception still requires TLS.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use tokio_rustls::rustls::{self, client::danger, pki_types};
 

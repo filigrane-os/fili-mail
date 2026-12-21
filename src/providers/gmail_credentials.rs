@@ -353,7 +353,7 @@ mod tests {
             Err("gmail_client_permissions")
         ));
         std::fs::remove_file(alias).unwrap();
-        fixture.write(&vec![b'x'; MAX_CLIENT_BYTES as usize + 1]);
+        fixture.write(&vec![b'x'; usize::try_from(MAX_CLIENT_BYTES).unwrap() + 1]);
         assert!(matches!(
             read_at(&fixture.config, "one@example.org", None),
             Err("gmail_client_too_large")

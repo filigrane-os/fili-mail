@@ -46,6 +46,8 @@ fn input_limits_are_enforced() {
 
 #[test]
 fn inline_images_are_embedded_instead_of_listed_as_attachments() {
+    // test helper: owned arguments keep the call sites short
+    #[allow(clippy::needless_pass_by_value)]
     fn part(mime: &str, filename: &str, headers: serde_json::Value) -> serde_json::Value {
         serde_json::json!({
             "mimeType": mime,

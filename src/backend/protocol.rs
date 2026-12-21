@@ -21,6 +21,8 @@ struct Frame {
 
 /// Pipes retain dedicated blocking readers/writers; networking runs as bounded
 /// async futures, so a slow request does not occupy a network worker thread.
+// the similar names are distinct words
+#[allow(clippy::similar_names)]
 pub fn serve(input: impl BufRead, mut output: impl Write + Send) -> io::Result<()> {
     let runtime = super::runtime()?;
     let session = super::Session::default();
@@ -33,7 +35,7 @@ pub fn serve(input: impl BufRead, mut output: impl Write + Send) -> io::Result<(
         // while the caller waits for dispatch to stop.
         let writer = scope.spawn(move || -> io::Result<()> {
             while let Some(value) = completed.blocking_recv() {
-                reply(writer_output, value)?;
+                reply(writer_output, &value)?;
             }
             Ok(())
         });
@@ -61,13 +63,13 @@ pub fn serve(input: impl BufRead, mut output: impl Write + Send) -> io::Result<(
     // Quit is a barrier: drain every accepted frame and write its response first.
     match end {
         End::Eof => Ok(()),
-        End::Reply(response) => reply(&mut output, response),
+        End::Reply(response) => reply(&mut output, &response),
         End::Quit(frame) => {
             let deadline = tokio::time::Instant::now() + REQUEST_TIMEOUT;
             if let (Some(response), _) =
                 runtime.block_on(super::rpc::handle(&frame, &session, deadline))
             {
-                reply(&mut output, response)?;
+                reply(&mut output, &response)?;
             }
             Ok(())
         }
@@ -172,7 +174,7 @@ fn read_frames(
                     return Ok(End::Eof);
                 }
                 return Ok(End::Reply(super::rpc::error(
-                    Value::Null,
+                    &Value::Null,
                     -32700,
                     "Truncated frame",
                 )));
@@ -183,7 +185,7 @@ fn read_frames(
                 .map_or(chunk.len(), |n| n + 1);
             if frame.len() + count > MAX_FRAME {
                 return Ok(End::Reply(super::rpc::error(
-                    Value::Null,
+                    &Value::Null,
                     -32001,
                     "Frame too large",
                 )));
@@ -202,23 +204,23 @@ fn read_frames(
     }
 }
 
-fn reply(output: &mut impl Write, value: Value) -> io::Result<()> {
+fn reply(output: &mut impl Write, value: &Value) -> io::Result<()> {
     // Refuse before writing any partial response. The serializer itself is
     // bounded; building a huge temporary JSON string would defeat the ceiling.
     let mut encoded = BoundedResponse(Vec::new());
     if serde_json::to_writer(&mut encoded, &value).is_err() {
         let refused = |item: &Value| {
             super::rpc::error(
-                item.get("id").cloned().unwrap_or(Value::Null),
+                &item.get("id").cloned().unwrap_or(Value::Null),
                 -32001,
                 "Response too large",
             )
         };
         let error = match &value {
             Value::Array(items) => Value::Array(items.iter().map(refused).collect()),
-            _ => refused(&value),
+            _ => refused(value),
         };
-        return reply(output, error);
+        return reply(output, &error);
     }
     if encoded.0.len() < MAX_FRAME {
         output.write_all(&encoded.0)?;
@@ -280,8 +282,10 @@ mod tests {
     fn small_response_stays_standard_json_rpc() {
         let value = json!({"jsonrpc":"2.0","id":"one","result":"ok"});
         let mut output = Vec::new();
-        reply(&mut output, value.clone()).unwrap();
-        assert_eq!(output.iter().filter(|b| **b == b'\n').count(), 1);
+        reply(&mut output, &value.clone()).unwrap();
+        #[allow(clippy::naive_bytecount)] // one short test buffer: no bytecount dependency for it
+        let lines = output.iter().filter(|b| **b == b'\n').count();
+        assert_eq!(lines, 1);
         assert_eq!(serde_json::from_slice::<Value>(&output).unwrap(), value);
     }
 
@@ -292,7 +296,7 @@ mod tests {
             {"jsonrpc":"2.0","id":2,"result":true}
         ]);
         let mut output = Vec::new();
-        reply(&mut output, value.clone()).unwrap();
+        reply(&mut output, &value.clone()).unwrap();
         let lines: Vec<_> = output
             .split(|b| *b == b'\n')
             .filter(|l| !l.is_empty())
@@ -329,7 +333,7 @@ mod tests {
         let value =
             json!({"jsonrpc":"2.0","id":"large-valid","result":"x".repeat(33 * 1024 * 1024)});
         let mut output = Vec::new();
-        reply(&mut output, value).unwrap();
+        reply(&mut output, &value).unwrap();
         let mut size = 0;
         let mut total = 0;
         for line in output
@@ -351,7 +355,7 @@ mod tests {
         let value =
             json!({"jsonrpc":"2.0","id":"unicode","result":"€".repeat((MAX_RESPONSE-100)/3)});
         let mut output = Vec::new();
-        reply(&mut output, value).unwrap();
+        reply(&mut output, &value).unwrap();
         let mut count = 0;
         let mut bytes = 0;
         let mut units = 0;
@@ -386,7 +390,7 @@ mod tests {
             {"jsonrpc":"2.0","id":2,"result":true}
         ]);
         let mut output = Vec::new();
-        reply(&mut output, value).unwrap();
+        reply(&mut output, &value).unwrap();
         let response: Value = serde_json::from_slice(&output).unwrap();
         assert_eq!(response[0]["id"], "large");
         assert_eq!(response[1]["id"], 2);
@@ -500,7 +504,7 @@ mod scheduling_tests {
         while let Some(value) = output.recv().await {
             remaining.push(value.as_u64().unwrap());
         }
-        remaining.sort();
+        remaining.sort_unstable();
         assert_eq!(remaining, (0..7).collect::<Vec<_>>());
     }
 

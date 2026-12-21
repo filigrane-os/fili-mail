@@ -1,7 +1,11 @@
 use super::mailbox::{Context, MEMBER_PROPERTIES, Snapshot, argument, fill, ids};
 use super::query::string;
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 impl Session {
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     pub(super) async fn list(
         &self,
         context: &Context,
@@ -15,7 +19,7 @@ impl Session {
         let mut answer = Value::Null;
         for by_position in [false, true] {
             let calls = json!([
-                ["Email/query",query::query(&snapshot.account,filter.clone(),limit,token,by_position),"0"],
+                ["Email/query",query::query(&snapshot.account,&filter,limit,token,by_position),"0"],
                 ["Email/get",{"accountId":snapshot.account,"#ids":{"resultOf":"0","name":"Email/query","path":"/ids"},"properties":super::resource::LIST_PROPERTIES},"1"],
                 ["Thread/get",{"accountId":snapshot.account,"#ids":{"resultOf":"1","name":"Email/get","path":"/list/*/threadId"}},"2"],
                 ["Email/get",{"accountId":snapshot.account,"#ids":{"resultOf":"2","name":"Thread/get","path":"/list/*/emailIds"},"properties":MEMBER_PROPERTIES},"3"]]);
@@ -48,36 +52,35 @@ impl Session {
                     .await?
             }
         };
-        let threads = match argument(&answer, "2", "Thread/get") {
-            Ok(args) => args["list"]
+        let threads = if let Ok(args) = argument(&answer, "2", "Thread/get") {
+            args["list"]
                 .as_array()
                 .ok_or("jmap_invalid_response")?
-                .clone(),
-            Err(_) => {
-                let wanted = ids(&json!(
-                    reps.iter()
-                        .map(|v| v["threadId"].clone())
-                        .collect::<Vec<_>>()
-                ))?;
-                let mut all = Vec::new();
-                for chunk in wanted.chunks(snapshot.limit("maxObjectsInGet", 256)) {
-                    let result = self
-                        .api(
-                            context,
-                            snapshot,
-                            json!([["Thread/get",{"accountId":snapshot.account,"ids":chunk},"0"]]),
-                            false,
-                        )
-                        .await?;
-                    all.extend(
-                        argument(&result, "0", "Thread/get")?["list"]
-                            .as_array()
-                            .ok_or("jmap_invalid_response")?
-                            .clone(),
-                    );
-                }
-                all
+                .clone()
+        } else {
+            let wanted = ids(&json!(
+                reps.iter()
+                    .map(|v| v["threadId"].clone())
+                    .collect::<Vec<_>>()
+            ))?;
+            let mut all = Vec::new();
+            for chunk in wanted.chunks(snapshot.limit("maxObjectsInGet", 256)) {
+                let result = self
+                    .api(
+                        context,
+                        snapshot,
+                        json!([["Thread/get",{"accountId":snapshot.account,"ids":chunk},"0"]]),
+                        false,
+                    )
+                    .await?;
+                all.extend(
+                    argument(&result, "0", "Thread/get")?["list"]
+                        .as_array()
+                        .ok_or("jmap_invalid_response")?
+                        .clone(),
+                );
             }
+            all
         };
         let mut thread_map = serde_json::Map::new();
         let mut member_ids = Vec::new();

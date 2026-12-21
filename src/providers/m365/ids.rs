@@ -42,12 +42,16 @@ pub(super) fn encode(graph_id: &str) -> Result<String, &'static str> {
 pub(super) fn decode(id: &str) -> Result<String, &'static str> {
     let (mut bytes, mut acc, mut bits) = (Vec::new(), 0u32, 0u32);
     for c in id.bytes().take(250) {
-        let value = ALPHABET.iter().position(|&a| a == c).ok_or(INVALID)? as u32;
+        let value = ALPHABET
+            .iter()
+            .position(|&a| a == c)
+            .and_then(|p| u32::try_from(p).ok())
+            .ok_or(INVALID)?;
         acc = acc << 5 | value;
         bits += 5;
         if bits >= 8 {
             bits -= 8;
-            bytes.push((acc >> bits) as u8);
+            bytes.push((acc >> bits).to_le_bytes()[0]);
             acc &= (1 << bits) - 1;
         }
     }

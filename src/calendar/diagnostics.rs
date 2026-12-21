@@ -14,7 +14,7 @@ pub(crate) async fn capture(
         .scope(RefCell::new(None), async {
             let result = future.await;
             let details = FAILURE
-                .with(|slot| slot.take())
+                .with(std::cell::RefCell::take)
                 .and_then(|(message, data)| {
                     (result.as_ref().err() == Some(&message)).then_some(data)
                 });
@@ -86,14 +86,6 @@ pub(super) fn record(message: &'static str, data: Value) -> &'static str {
 }
 
 pub(super) fn reason(provider: &str, bytes: &[u8]) -> Option<&'static str> {
-    let body: Value = serde_json::from_slice(bytes).ok()?;
-    let value = match provider {
-        "google" => body["error"]["errors"][0]["reason"].as_str()?,
-        "microsoft" => body["error"]["code"].as_str()?,
-        _ => return None,
-    };
-    // Never retain message, URL, request ID, account, location or arbitrary
-    // server strings. Unknown reasons still retain the HTTP status and phase.
     const REASONS: &[&str] = &[
         "badRequest",
         "invalid",
@@ -130,19 +122,18 @@ pub(super) fn reason(provider: &str, bytes: &[u8]) -> Option<&'static str> {
         "ErrorInternalServerError",
         "ErrorServiceUnavailable",
     ];
+    let body: Value = serde_json::from_slice(bytes).ok()?;
+    let value = match provider {
+        "google" => body["error"]["errors"][0]["reason"].as_str()?,
+        "microsoft" => body["error"]["code"].as_str()?,
+        _ => return None,
+    };
+    // Never retain message, URL, request ID, account, location or arbitrary
+    // server strings. Unknown reasons still retain the HTTP status and phase.
     REASONS.iter().copied().find(|reason| *reason == value)
 }
 
 fn field(provider: &str, bytes: &[u8]) -> Option<&'static str> {
-    if provider != "google" {
-        return None;
-    }
-    let body: Value = serde_json::from_slice(bytes).ok()?;
-    // Some Google errors identify a field in location; others only use a
-    // fixed message. Map exact known messages to field names, never log text.
-    let location = body["error"]["errors"][0]["location"]
-        .as_str()
-        .unwrap_or("");
     const FIELDS: &[&str] = &[
         "start",
         "end",
@@ -157,6 +148,15 @@ fn field(provider: &str, bytes: &[u8]) -> Option<&'static str> {
         "timeMin",
         "timeMax",
     ];
+    if provider != "google" {
+        return None;
+    }
+    let body: Value = serde_json::from_slice(bytes).ok()?;
+    // Some Google errors identify a field in location; others only use a
+    // fixed message. Map exact known messages to field names, never log text.
+    let location = body["error"]["errors"][0]["location"]
+        .as_str()
+        .unwrap_or("");
     FIELDS
         .iter()
         .copied()

@@ -49,15 +49,15 @@ async fn labels_become_one_patch_or_one_move_per_message_and_every_id_is_answere
     assert_eq!(sent.len(), 2);
     assert!(sent.iter().all(|(method, _, body)| method == "PATCH"
         && *body == json!({"isRead": true, "flag": {"flagStatus": "flagged"}})));
-    assert!(
+    assert_eq!(
         world
             .fake
             .state()
             .msgs
             .iter()
             .filter(|m| m.read && m.flagged)
-            .count()
-            == 2
+            .count(),
+        2
     );
     world
         .call(
@@ -100,15 +100,15 @@ async fn labels_become_one_patch_or_one_move_per_message_and_every_id_is_answere
         .call("m365.trash", json!({"ids": [oid(4), oid(3)]}))
         .await
         .unwrap();
-    assert!(
+    assert_eq!(
         world
             .fake
             .state()
             .msgs
             .iter()
             .filter(|m| m.folder == Role::Trash)
-            .count()
-            == 2
+            .count(),
+        2
     );
     assert_eq!(
         writes(&world).last().unwrap().2,
@@ -525,6 +525,8 @@ async fn a_failed_send_is_never_repeated_and_says_whether_it_can_have_gone_out()
 }
 
 #[tokio::test]
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 async fn the_outbox_hands_graph_the_queued_message_whole_and_keeps_the_draft_when_graph_refuses() {
     isolated!();
     let world = World::new().await;

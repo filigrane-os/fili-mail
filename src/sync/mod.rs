@@ -139,7 +139,7 @@ where
         if next.is_empty() || ids.is_empty() || next == token || total >= UNREAD_CAP {
             return Ok((total, preview));
         }
-        token = next.to_owned();
+        next.clone_into(&mut token);
     }
 }
 
@@ -169,7 +169,10 @@ impl Previews {
             )
         };
         let kept: Vec<Option<Value>> = {
-            let cache = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let cache = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             ids.iter().map(|id| cache.get(&key(id)).cloned()).collect()
         };
         let fetched = try_join_all(ids.iter().zip(&kept).map(|(id, kept)| {
@@ -182,7 +185,10 @@ impl Previews {
             }
         }))
         .await?;
-        let mut cache = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         cache.retain(|(owner, _), _| owner != account);
         for (id, message) in ids.iter().zip(&fetched) {
             cache.insert(key(id), message.clone());
@@ -328,7 +334,7 @@ impl Sync {
 
     #[cfg(test)]
     pub(crate) async fn watch_for_test(&self, account: &str) {
-        self.watch(account.into(), "".into(), 30).await.unwrap();
+        self.watch(account.into(), String::new(), 30).await.unwrap();
     }
 
     pub(crate) fn subscribe(&self) -> broadcast::Receiver<Event> {
@@ -338,7 +344,7 @@ impl Sync {
                 .inner
                 .registry_task
                 .lock()
-                .unwrap_or_else(|e| e.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if task.is_none() {
                 let sender = self.inner.events.clone();
                 *task = Some(tokio::spawn(registry_changes(
@@ -447,6 +453,8 @@ impl Sync {
         self.watch_with_limit(account, query, interval, 25).await
     }
 
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     async fn watch_with_limit(
         &self,
         account: String,
@@ -521,10 +529,10 @@ impl Sync {
                     let Ok(mut state) = inner.state.lock() else {
                         return;
                     };
-                    if !state
+                    if state
                         .watches
                         .get(&account)
-                        .is_some_and(|watch| watch.generation == generation)
+                        .is_none_or(|watch| watch.generation != generation)
                     {
                         return;
                     }
@@ -535,10 +543,13 @@ impl Sync {
                     let snapshot = &mut watch.snapshot;
                     snapshot["sequence"] = json!(sequence);
                     snapshot["checkedAt"] = json!(
-                        SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_millis() as u64
+                        u64::try_from(
+                            SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_millis()
+                        )
+                        .unwrap_or(u64::MAX)
                     );
                     match result {
                         Ok(value) => {
@@ -550,14 +561,16 @@ impl Sync {
                             snapshot["fingerprint"] = value["fingerprint"]
                                 .as_str()
                                 .filter(|value| !value.is_empty())
-                                .map(|value| json!(value))
-                                .unwrap_or_else(|| {
-                                    let visible = json!([value["estimate"], value["messages"]]);
-                                    json!(format!(
-                                        "{:x}",
-                                        Sha256::digest(visible.to_string().as_bytes())
-                                    ))
-                                });
+                                .map_or_else(
+                                    || {
+                                        let visible = json!([value["estimate"], value["messages"]]);
+                                        json!(format!(
+                                            "{:x}",
+                                            Sha256::digest(visible.to_string().as_bytes())
+                                        ))
+                                    },
+                                    |value| json!(value),
+                                );
                             snapshot["error"] = json!("");
                             let fingerprint =
                                 snapshot["fingerprint"].as_str().unwrap_or("").to_owned();
@@ -586,8 +599,8 @@ impl Sync {
                     });
                 }
                 tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(interval)) => {},
-                    _ = trigger.notified() => {},
+                    () = tokio::time::sleep(Duration::from_secs(interval)) => {},
+                    () = trigger.notified() => {},
                 }
             }
         });
@@ -608,7 +621,7 @@ impl Sync {
             .inner
             .registry_task
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(task) = registry {
             task.abort();
@@ -619,7 +632,7 @@ impl Sync {
             .inner
             .state
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .watches
             .drain()
             .flat_map(|(_, watch)| watch.tasks())
@@ -648,7 +661,7 @@ where
                     value: json!({"jsonrpc":"2.0","method":"accounts.changed","params":{"revision":next}}),
                 });
             }
-            revision = next.to_owned();
+            next.clone_into(&mut revision);
         }
         tokio::time::sleep(interval).await;
     }
@@ -869,7 +882,7 @@ mod tests {
             Box::pin(async move { Ok(json!({"estimate":1,"messages":[{"id":n / 2}]})) })
         }));
         let mut events = sync.subscribe();
-        sync.watch("one".into(), "".into(), 30).await.unwrap();
+        sync.watch("one".into(), String::new(), 30).await.unwrap();
         let first = event(&mut events).await.value["params"]["fingerprint"].clone();
         assert!(first.as_str().is_some_and(|s| !s.is_empty()));
         sync.call("mail.check", &json!({"accountId":"one"}))
@@ -975,9 +988,9 @@ mod tests {
             }
         }));
         let mut events = sync.subscribe();
-        sync.watch("slow".into(), "".into(), 30).await.unwrap();
+        sync.watch("slow".into(), String::new(), 30).await.unwrap();
         started.acquire().await.unwrap().forget();
-        sync.watch("fast".into(), "".into(), 30).await.unwrap();
+        sync.watch("fast".into(), String::new(), 30).await.unwrap();
         assert_eq!(
             event(&mut events).await.value["params"]["accountId"],
             "fast"
@@ -1007,14 +1020,14 @@ mod tests {
     async fn watch_limit_and_identical_updates_do_not_restart() {
         let sync = Sync::with_checker(Arc::new(|_, _| Box::pin(std::future::pending())));
         for i in 0..32 {
-            sync.watch(i.to_string(), "".into(), 30).await.unwrap();
+            sync.watch(i.to_string(), String::new(), 30).await.unwrap();
         }
         assert_eq!(
-            sync.watch("extra".into(), "".into(), 30).await,
+            sync.watch("extra".into(), String::new(), 30).await,
             Err("mail_watch_limit")
         );
         let before = sync.inner.state.lock().unwrap().generation;
-        sync.watch("0".into(), "".into(), 30).await.unwrap();
+        sync.watch("0".into(), String::new(), 30).await.unwrap();
         assert_eq!(sync.inner.state.lock().unwrap().generation, before);
         sync.shutdown().await;
     }
@@ -1026,7 +1039,7 @@ mod tests {
         }));
         let mut events = sync.subscribe();
         // Private seam accelerates the interval; the RPC boundary still requires 30 seconds.
-        sync.watch("one".into(), "".into(), 1).await.unwrap();
+        sync.watch("one".into(), String::new(), 1).await.unwrap();
         let first = event(&mut events).await;
         let second = event(&mut events).await;
         assert!(
@@ -1051,7 +1064,7 @@ mod tests {
                 let _stopped = stopped;
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 trigger.notify_one();
-                std::future::pending::<()>().await
+                std::future::pending::<()>().await;
             }))
         })
     }
@@ -1064,7 +1077,7 @@ mod tests {
             pushing(stopped.clone()),
         );
         let mut events = sync.subscribe();
-        sync.watch("one".into(), "".into(), 3600).await.unwrap();
+        sync.watch("one".into(), String::new(), 3600).await.unwrap();
         let first = event(&mut events).await;
         let pushed = event(&mut events).await;
         assert!(
@@ -1082,7 +1095,7 @@ mod tests {
             Arc::new(|_, _| Box::pin(async { Ok(json!({"estimate":0,"messages":[]})) })),
             pushing(stopped.clone()),
         );
-        sync.watch("one".into(), "".into(), 3600).await.unwrap();
+        sync.watch("one".into(), String::new(), 3600).await.unwrap();
         assert!(!stopped.load(Ordering::SeqCst));
         sync.watch("one".into(), "is:unread".into(), 3600)
             .await
@@ -1095,7 +1108,7 @@ mod tests {
 
         // Dropping the session without a shutdown aborts the task, which is
         // cancelled the next time the runtime would have polled it.
-        sync.watch("one".into(), "".into(), 3600).await.unwrap();
+        sync.watch("one".into(), String::new(), 3600).await.unwrap();
         drop(sync);
         tokio::time::timeout(Duration::from_secs(2), async {
             while !stopped.load(Ordering::SeqCst) {

@@ -17,6 +17,7 @@ pub mod delivery;
 mod ipc;
 mod storage;
 #[cfg(test)]
+#[allow(unsafe_code)] // tests drive the OS directly (fork, flock, fifos, descriptors, environment)
 mod tests;
 pub type Executor =
     Arc<dyn Fn(Value) -> BoxFuture<'static, Result<Value, &'static str>> + Send + Sync>;
@@ -85,14 +86,14 @@ fn emit(inner: &Inner, state: &State, account: &str) {
     );
 }
 async fn save(inner: &Inner, entries: &[Value]) -> Result<(), &'static str> {
-    let root = inner.root.clone().map(Ok).unwrap_or_else(storage::home)?;
+    let root = inner.root.clone().map_or_else(storage::home, Ok)?;
     let value = json!(entries);
     let writer = inner.writer.clone();
     let sequence = writer.reserve();
     let lease = inner
         .lease
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
         .ok_or("outbox_storage_unavailable")?;
     tokio::task::spawn_blocking(move || {
@@ -106,11 +107,11 @@ async fn load(inner: &Arc<Inner>, state: &mut State) -> Result<(), &'static str>
     if state.loaded {
         return Ok(());
     }
-    let root = inner.root.clone().map(Ok).unwrap_or_else(storage::home)?;
+    let root = inner.root.clone().map_or_else(storage::home, Ok)?;
     let existing = inner
         .lease
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
     let (lease, value) = tokio::task::spawn_blocking(move || {
         let lease = match existing {
@@ -158,7 +159,10 @@ async fn load(inner: &Arc<Inner>, state: &mut State) -> Result<(), &'static str>
         }
         recovered.push(entry);
     }
-    *inner.lease.lock().unwrap_or_else(|e| e.into_inner()) = Some(lease);
+    *inner
+        .lease
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(lease);
     save(inner, &recovered).await?;
     state.entries = recovered;
     ipc::listen(inner)?;
@@ -215,7 +219,7 @@ impl Outbox {
             }
             let received = tokio::select! {
                 received = events.recv() => received,
-                _ = tokio::time::sleep(Duration::from_millis(100)) => continue,
+                () = tokio::time::sleep(Duration::from_millis(100)) => continue,
             };
             match received {
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => (),
@@ -277,12 +281,7 @@ impl Outbox {
                 Err("outbox_in_use") => (),
                 result => return result,
             }
-            let root = self
-                .inner
-                .root
-                .clone()
-                .map(Ok)
-                .unwrap_or_else(storage::home)?;
+            let root = self.inner.root.clone().map_or_else(storage::home, Ok)?;
             match ipc::request(&root, method, params).await {
                 Err("outbox_owner_unavailable") if tokio::time::Instant::now() < deadline => {
                     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -294,7 +293,13 @@ impl Outbox {
     pub async fn shutdown(&self) -> Result<(), &'static str> {
         self.inner.stopping.store(true, Ordering::Release);
         self.inner.wake.notify_waiters();
-        let jobs = std::mem::take(&mut *self.inner.jobs.lock().unwrap_or_else(|e| e.into_inner()));
+        let jobs = std::mem::take(
+            &mut *self
+                .inner
+                .jobs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         for job in jobs {
             job.abort();
             let _ = job.await;
@@ -316,6 +321,8 @@ impl Outbox {
     }
 }
 impl Inner {
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     async fn call(self: &Arc<Self>, method: &str, params: &Value) -> Result<Value, &'static str> {
         let account = text(params, "accountId")?.to_owned();
         let fields = params.as_object().ok_or("outbox_invalid_params")?;
@@ -503,7 +510,10 @@ impl Inner {
             let job = tokio::spawn(async move {
                 worker(inner, worker_account).await;
             });
-            let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+            let mut jobs = self
+                .jobs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             jobs.retain(|job| !job.is_finished());
             jobs.push(job);
         }
@@ -519,7 +529,7 @@ impl Drop for Outbox {
             .inner
             .jobs
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .drain(..)
         {
             job.abort();
@@ -549,7 +559,7 @@ async fn worker(inner: Arc<Inner>, account: String) {
         if due > now() {
             let delay = Duration::from_millis(due.saturating_sub(now()).min(60000));
             drop(state);
-            tokio::select! {_=tokio::time::sleep(delay)=>(),_=&mut notified=>()};
+            tokio::select! {()=tokio::time::sleep(delay)=>(),()=&mut notified=>()};
             continue;
         }
         let mut next = state.entries.clone();

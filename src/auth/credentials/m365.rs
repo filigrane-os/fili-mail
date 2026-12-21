@@ -1,6 +1,8 @@
 //! Microsoft 365 sign-in tokens: one Graph refresh token per mailbox, refreshed in the lane Outlook's
 //! are (one refresh at a time, a rotated token saved before it is used), with its own scope, consent
 //! rule and login authority. Nothing here changes what Outlook does.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 
 /// What one sign-in asks for: Graph permissions only, so one device code covers mail and calendar
@@ -66,7 +68,7 @@ fn authority(address: &str) -> String {
 
 /// Microsoft says the tenant does not exist (or is no name at all): nobody has that domain.
 pub(crate) fn tenant_unknown(body: &Value) -> bool {
-    body["error"] == "invalid_tenant" || aadsts_code(body, 90002) || aadsts_code(body, 900023)
+    body["error"] == "invalid_tenant" || aadsts_code(body, 90002) || aadsts_code(body, 900_023)
 }
 
 /// Microsoft says consent was never given (65001) or needs an administrator (90094).
@@ -86,7 +88,8 @@ pub(crate) async fn login_at(
     let status = reply["status"].as_u64().ok_or("auth_invalid_response")?;
     let body = serde_json::from_str(reply["body"].as_str().ok_or("auth_invalid_response")?)
         .map_err(|_| "auth_invalid_response")?;
-    Ok((status as u16, body))
+    let status = u16::try_from(status).map_err(|_| "auth_invalid_response")?;
+    Ok((status, body))
 }
 
 /// A login request for `address`: to its domain's tenant, and if Microsoft does not know that
@@ -117,7 +120,10 @@ pub(crate) static TEST_LOGIN: std::sync::Mutex<Option<String>> = std::sync::Mute
 
 async fn post_login(url: &str, body: String) -> Result<Value, &'static str> {
     #[cfg(test)]
-    let local = TEST_LOGIN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let local = TEST_LOGIN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     #[cfg(test)]
     if let Some(local) = local {
         // The production client but for the HTTPS requirement.
@@ -325,7 +331,7 @@ mod tests {
         ));
         assert!(tenant_unknown(&json!({"error":"invalid_tenant"})));
         assert!(tenant_unknown(&json!({"error_codes":[90002]})));
-        assert!(tenant_unknown(&json!({"error_codes":[900023]})));
+        assert!(tenant_unknown(&json!({"error_codes":[900_023]})));
         for body in [
             json!({}),
             json!({"error":"invalid_grant"}),

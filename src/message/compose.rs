@@ -263,7 +263,7 @@ fn message_id(v: &Value) -> Result<String> {
         host = "fili-mail.invalid".into();
     }
     let random = boundary("")?.replace('=', "");
-    Ok(format!("<{}.fili-mail@{host}>", random))
+    Ok(format!("<{random}.fili-mail@{host}>"))
 }
 fn date(v: &Value) -> String {
     let raw = header(field(v, "date")).unwrap_or_default();
@@ -292,13 +292,7 @@ fn paragraphs(value: &str) -> String {
 fn signed_html(body: &str, signature: &str, html: &str, rtl: bool) -> String {
     let sign = signature.trim();
     let dir = if rtl { " dir=\"rtl\"" } else { "" };
-    let (before, after, include) = if !sign.is_empty() {
-        if let Some(at) = body.find(sign) {
-            (&body[..at], &body[at + sign.len()..], true)
-        } else {
-            (body, "", false)
-        }
-    } else {
+    let (before, after, include) = if sign.is_empty() {
         let at = if body.starts_with('>') {
             Some(0)
         } else {
@@ -308,6 +302,10 @@ fn signed_html(body: &str, signature: &str, html: &str, rtl: bool) -> String {
             Some(at) => (&body[..at], &body[at..], true),
             None => (body, "", true),
         }
+    } else if let Some(at) = body.find(sign) {
+        (&body[..at], &body[at + sign.len()..], true)
+    } else {
+        (body, "", false)
     };
     format!(
         "<html><body{dir}>{}{}{}</body></html>",
@@ -381,6 +379,8 @@ fn body_part(lines: &mut Vec<String>, v: &Value, boundary: &str) -> Result<()> {
     Ok(())
 }
 /// Build the existing provider-neutral send/draft payload without touching the network.
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 pub fn build(fields: &Value) -> Result<Value> {
     if !fields.is_object() {
         return Err("invalid_params");

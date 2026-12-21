@@ -1,9 +1,9 @@
 //! The filters against the real mailboxes: list the inbox, plan, act, remember, keep a journal.
-use std::collections::BTreeSet;
 use super::engine::{self, Message, Tracks};
 use super::model::{self, Action, Filter};
 use crate::backend::Session;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::{collections::BTreeMap, path::PathBuf};
 
 const PAGE: usize = 100;
@@ -16,8 +16,7 @@ const JOURNAL_LINES: usize = 500;
 pub(crate) fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_secs())
 }
 
 fn state_dir() -> Result<PathBuf, &'static str> {
@@ -31,7 +30,6 @@ fn state_dir() -> Result<PathBuf, &'static str> {
 
 /// One pass at a time, whoever asks (daemon, window, command line): two would act twice.
 fn lock() -> Result<std::fs::File, &'static str> {
-    use std::os::fd::AsRawFd;
     let dir = state_dir()?;
     std::fs::create_dir_all(&dir).map_err(|_| "filter_state_unavailable")?;
     let file = std::fs::OpenOptions::new()
@@ -40,9 +38,7 @@ fn lock() -> Result<std::fs::File, &'static str> {
         .truncate(false)
         .open(dir.join("filters.lock"))
         .map_err(|_| "filter_state_unavailable")?;
-    // SAFETY: flock on a descriptor this function owns.
-    let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-    locked.then_some(file).ok_or("filter_busy")
+    file.try_lock().is_ok().then_some(file).ok_or("filter_busy")
 }
 
 type State = BTreeMap<String, Tracks>;
@@ -153,7 +149,10 @@ async fn list(
                     ..m
                 }),
         );
-        token = page["nextPageToken"].as_str().unwrap_or("").to_owned();
+        page["nextPageToken"]
+            .as_str()
+            .unwrap_or("")
+            .clone_into(&mut token);
         if token.is_empty() {
             break;
         }
@@ -358,6 +357,8 @@ impl Report {
 }
 
 /// One pass over the `depth` newest messages of the inbox and of each watched folder, account by account. `execute` false only says what would happen.
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 pub async fn pass(
     session: &Session,
     only: Option<&str>,

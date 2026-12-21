@@ -71,7 +71,17 @@ fn credentials_preserve_linux_scope_and_native_key_is_unambiguous() {
 /// absent, or unavailable. Unique synthetic entries are removed by Drop even on panic.
 #[test]
 #[ignore = "requires an unlocked native credential store; run explicitly on each native runner"]
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 fn credentials_native_contract() {
+    struct Cleanup(Vec<CredentialKey>);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            for key in &self.0 {
+                let _ = NativeStore.delete(key);
+            }
+        }
+    }
     let id = format!(
         "fili-mail-native-{}-{}@example.invalid",
         std::process::id(),
@@ -115,14 +125,6 @@ fn credentials_native_contract() {
             CredentialKind::CalendarPassword,
         ),
     ];
-    struct Cleanup(Vec<CredentialKey>);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            for key in &self.0 {
-                let _ = NativeStore.delete(key);
-            }
-        }
-    }
     let cleanup = Cleanup(keys);
     for key in &cleanup.0 {
         assert!(matches!(NativeStore.get(key), Err(Error::Missing)));
@@ -144,7 +146,10 @@ fn credentials_native_contract() {
             .unwrap();
     }
     for (i, key) in cleanup.0.iter().enumerate() {
-        assert!(NativeStore.get(key).unwrap().as_slice() == format!("synthetic-{i}").as_bytes());
+        assert_eq!(
+            NativeStore.get(key).unwrap().as_slice(),
+            format!("synthetic-{i}").as_bytes()
+        );
     }
     for (index, sample) in samples.iter().enumerate() {
         NativeStore.put(&cleanup.0[0], sample).unwrap();
@@ -155,18 +160,27 @@ fn credentials_native_contract() {
     }
     let mut normalized = cleanup.0[0].clone();
     normalized.account_id = format!("imap:{}", id.to_uppercase());
-    assert!(NativeStore.get(&normalized).unwrap().as_slice() == b"opaque\xff");
+    assert_eq!(
+        NativeStore.get(&normalized).unwrap().as_slice(),
+        b"opaque\xff"
+    );
     assert_eq!(
         NativeStore.put(&cleanup.0[0], b"forbidden\0"),
         Err(Error::InvalidSecret)
     );
-    assert!(NativeStore.get(&cleanup.0[0]).unwrap().as_slice() == b"opaque\xff");
+    assert_eq!(
+        NativeStore.get(&cleanup.0[0]).unwrap().as_slice(),
+        b"opaque\xff"
+    );
     NativeStore.delete(&cleanup.0[0]).unwrap();
     assert!(matches!(
         NativeStore.get(&cleanup.0[0]),
         Err(Error::Missing)
     ));
-    assert!(NativeStore.get(&cleanup.0[1]).unwrap().as_slice() == b"synthetic-1");
+    assert_eq!(
+        NativeStore.get(&cleanup.0[1]).unwrap().as_slice(),
+        b"synthetic-1"
+    );
     for key in &cleanup.0[1..] {
         NativeStore.delete(key).unwrap();
     }
@@ -236,6 +250,13 @@ fn credentials_reject_oversize_secrets_without_native_access() {
 #[test]
 #[ignore = "requires an unlocked Linux Secret Service; run explicitly on its native runner"]
 fn credentials_native_linux_retains_legacy_attribute_scopes() {
+    struct Cleanup<'a>(::secret_service::blocking::Item<'a>, CredentialKey);
+    impl Drop for Cleanup<'_> {
+        fn drop(&mut self) {
+            let _ = self.0.delete();
+            let _ = NativeStore.delete(&self.1);
+        }
+    }
     use ::secret_service::{EncryptionType, blocking::SecretService};
     use std::collections::HashMap;
     let account = format!(
@@ -262,13 +283,6 @@ fn credentials_native_linux_retains_legacy_attribute_scopes() {
             "text/plain",
         )
         .unwrap();
-    struct Cleanup<'a>(::secret_service::blocking::Item<'a>, CredentialKey);
-    impl Drop for Cleanup<'_> {
-        fn drop(&mut self) {
-            let _ = self.0.delete();
-            let _ = NativeStore.delete(&self.1);
-        }
-    }
     let cleanup = Cleanup(
         old,
         key(
@@ -290,7 +304,10 @@ fn credentials_native_linux_retains_legacy_attribute_scopes() {
         cleanup.0.get_secret().unwrap() == b"synthetic-old-grant",
         "writing a current grant replaced an old item"
     );
-    assert!(NativeStore.get(&cleanup.1).unwrap().as_slice() == b"synthetic-current-grant");
+    assert_eq!(
+        NativeStore.get(&cleanup.1).unwrap().as_slice(),
+        b"synthetic-current-grant"
+    );
     NativeStore.delete(&cleanup.1).unwrap();
     assert!(
         cleanup.0.get_secret().unwrap() == b"synthetic-old-grant",

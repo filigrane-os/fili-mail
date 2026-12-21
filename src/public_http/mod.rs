@@ -66,12 +66,7 @@ pub fn is_public(ip: IpAddr) -> bool {
             // address stands for the IPv4 in its last 32 bits, which must itself be public. The local-use prefix
             // (64:ff9b:1::/48) stays refused.
             if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
-                let v4 = std::net::Ipv4Addr::new(
-                    (s[6] >> 8) as u8,
-                    s[6] as u8,
-                    (s[7] >> 8) as u8,
-                    s[7] as u8,
-                );
+                let v4 = std::net::Ipv4Addr::from((u32::from(s[6]) << 16) | u32::from(s[7]));
                 return is_public(IpAddr::V4(v4));
             }
             // Only currently allocated global unicast; excludes mapped IPv4,
@@ -279,4 +274,5 @@ pub async fn image(url: &str) -> Result<String, &'static str> {
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)] // tests count heap use with a GlobalAlloc wrapper around System
 mod tests;

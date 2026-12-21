@@ -138,6 +138,7 @@ fn every_provider_keeps_unicode_display_text_out_of_the_planned_envelope() {
         Provider::Hey,
     ] {
         for name in ["工 <victim@example.org>, Alias", "工, Lee"] {
+            use base64::Engine;
             let mut request = request();
             request.account.provider = provider;
             request.to = vec![format!("\"{name}\" <to@example.org>")];
@@ -149,7 +150,6 @@ fn every_provider_keeps_unicode_display_text_out_of_the_planned_envelope() {
             )
             .unwrap();
             let payload = prepared.payload(0, "unicode").unwrap();
-            use base64::Engine;
             let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
                 .decode(payload["raw"].as_str().unwrap())
                 .unwrap();
@@ -226,6 +226,7 @@ async fn thirteen_mib_body_fails_imap_and_outlook_preview_before_enqueue() {
 
 #[test]
 fn attachment_bytes_are_pinned_and_preview_never_changes_the_fixture() {
+    use base64::Engine;
     if tests::isolated() {
         return;
     }
@@ -251,7 +252,6 @@ fn attachment_bytes_are_pinned_and_preview_never_changes_the_fixture() {
     std::fs::rename(&path, fixture.root.join("original")).unwrap();
     std::fs::write(&path, "replacement secret").unwrap();
     assert_eq!(prepared.payload(1_000, "test").unwrap(), payload);
-    use base64::Engine;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(payload["raw"].as_str().unwrap())
         .unwrap();
@@ -277,6 +277,7 @@ fn attachment_paths_types_metadata_counts_and_sizes_are_validated_before_read() 
     std::os::unix::fs::symlink(&fixture.root, &ancestor).unwrap();
     let fifo = fixture.root.join("fifo");
     let name = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+    // SAFETY: a NUL-terminated path that outlives the call
     assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
     let mut request = request();
     for invalid in [
@@ -341,13 +342,13 @@ fn attachment_paths_types_metadata_counts_and_sizes_are_validated_before_read() 
 
 #[test]
 fn unicode_names_quotes_backslashes_and_rtl_body_survive_composition() {
+    use base64::Engine;
     let mut request = request();
     request.from = "alias@example.org".into();
     request.to = vec!["\"Lee, \\\"J\\\" \\\\ 工\" <one@example.org>".into()];
     request.subject = "خطة \\\"".into();
     request.body = "مرحبا\nSecond line\n".into();
     let prepared = send::prepare(&request, &identities()).unwrap();
-    use base64::Engine;
     let payload = prepared.payload(1_000, "test").unwrap();
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(payload["raw"].as_str().unwrap())
@@ -425,15 +426,15 @@ async fn public_rpc_preview_uses_configured_imap_identity_without_writes() {
 #[cfg(unix)]
 #[tokio::test]
 async fn hey_delivery_uses_the_validated_bytes_and_keeps_the_body_off_argv() {
+    use std::os::unix::fs::PermissionsExt;
     if tests::isolated() {
         return;
     }
-    use std::os::unix::fs::PermissionsExt;
     let fixture = tests::account_fixture(
         json!({"version":1,"activeId":"hey:a@example.org","accounts":[{"provider":"hey","email":"a@example.org"}]}),
     );
     let program = fixture.root.join("hey");
-    std::fs::write(&program, r#"#!/usr/bin/python3
+    std::fs::write(&program, r"#!/usr/bin/python3
 import json, os, sys
 if sys.argv[1:] == ['accounts', 'list', '--json']:
     print(json.dumps({'ok': True, 'data': [{'id':'one','email':'a@example.org'}]}))
@@ -444,9 +445,10 @@ elif sys.argv[1] == 'compose':
     print(json.dumps({'ok':True}))
 else:
     sys.exit(9)
-"#).unwrap();
+").unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     let report = fixture.root.join("report.json");
+    // SAFETY: the test runs alone in its own single-threaded process (`isolated`) or holds the ENVIRONMENT lock, so nothing reads the environment meanwhile
     unsafe {
         std::env::set_var("PATH", &fixture.root);
         std::env::set_var("OMAMAIL_SEND_TEST_REPORT", &report);
@@ -470,8 +472,8 @@ else:
     std::fs::write(&path, "REPLACEMENT SECRET").unwrap();
     let result = crate::outbox::delivery::send(
         &json!({"accountId":"hey:a@example.org","provider":"hey","payload":payload}),
-        &Default::default(),
-        &Default::default(),
+        &crate::providers::gmail::Session::default(),
+        &crate::providers::jmap::Session::default(),
     )
     .await
     .unwrap();

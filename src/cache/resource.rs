@@ -1,5 +1,7 @@
 //! Full provider message resources retained for background preload and reader reuse.
 //! Parsed presentation bodies remain in the separate legacy-compatible body cache.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use std::sync::Arc;
 

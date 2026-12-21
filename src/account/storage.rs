@@ -1,9 +1,9 @@
 //! Private account registry storage with optimistic revisions and a cross-process lock.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use sha2::{Digest, Sha256};
 use std::fs::File;
-#[cfg(all(test, unix))]
-use std::os::fd::AsRawFd;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(test)]
@@ -309,22 +309,13 @@ mod lock_tests {
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("lock");
         let first = File::create(&path).unwrap();
-        assert_eq!(
-            unsafe { libc::flock(first.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-            0
-        );
+        assert!(first.try_lock().is_ok());
         let inherited = first.try_clone().unwrap();
         let guard = crate::platform::private_fs::ExclusiveLock::from_locked(first);
         let contender = File::open(&path).unwrap();
-        assert_ne!(
-            unsafe { libc::flock(contender.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-            0
-        );
+        assert!(contender.try_lock().is_err());
         drop(guard);
-        assert_eq!(
-            unsafe { libc::flock(contender.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-            0
-        );
+        assert!(contender.try_lock().is_ok());
         drop(inherited);
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -54,7 +54,7 @@ fn list(v: &Value) -> Vec<Value> {
 fn id(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
-fn invoke(operation: &str, args: Value) -> Result<Value> {
+fn invoke(operation: &str, args: &Value) -> Result<Value> {
     model::apply(&json!({"operation":operation,"args":args}))
 }
 fn validate_view(view: &Value) -> Result<()> {
@@ -113,7 +113,7 @@ fn selected(view: &mut Value, current: &Value) {
     } else {
         let found = invoke(
             "messageById",
-            json!([view["messages"], view["previewMessages"], wanted]),
+            &json!([view["messages"], view["previewMessages"], wanted]),
         )
         .unwrap_or(Value::Null);
         let summary = if found.is_object() {
@@ -216,7 +216,7 @@ fn apply_one(view: &mut Value, desc: &Value, message: &str) -> Result<Value> {
     if action == "markUnread" && !before_unread && unread {
         view["inboxUnread"] = json!(count.saturating_add(1));
     }
-    let holds = invoke("rowHoldsMember", json!([before, selected_id]))? == true;
+    let holds = invoke("rowHoldsMember", &json!([before, selected_id]))? == true;
     if holds {
         if outcome["removed"] == true {
             view["selectedId"] = json!("");
@@ -246,8 +246,7 @@ fn replay(context: &Context) -> Result<Value> {
     for edit in &context.edits {
         for item in edit.items.iter().filter(|i| !i.failed) {
             match apply_one(&mut view, &edit.descriptor, &item.id) {
-                Ok(_) => (),
-                Err("model_message_missing") => (),
+                Ok(_) | Err("model_message_missing") => (),
                 Err(e) => return Err(e),
             }
         }
@@ -255,6 +254,8 @@ fn replay(context: &Context) -> Result<Value> {
     Ok(view)
 }
 impl IntentStore {
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     pub fn call(&self, p: &Value) -> Result<Value> {
         let account = field(p, "accountId")?;
         let operation = id(&p["operation"]);
@@ -473,12 +474,8 @@ impl IntentStore {
         let mut seen = HashSet::new();
         ids.retain(|v| seen.insert(id(v).to_owned()));
         let context = state.contexts.get(&key);
-        let mut view = context
-            .map(|c| c.view.clone())
-            .unwrap_or_else(|| p["view"].clone());
-        let mut base = context
-            .map(|c| c.base.clone())
-            .unwrap_or_else(|| p["view"].clone());
+        let mut view = context.map_or_else(|| p["view"].clone(), |c| c.view.clone());
+        let mut base = context.map_or_else(|| p["view"].clone(), |c| c.base.clone());
         if let Some(members) = p["view"]["memberSummaries"].as_object() {
             for (key, member) in members {
                 if base["memberSummaries"].get(key).is_none() {
@@ -561,12 +558,9 @@ impl IntentStore {
         if base_bytes > MAX_VIEW {
             return Err("intent_limit");
         }
-        let context_bytes = state
-            .contexts
-            .get(&key)
-            .map(|c| c.edits.iter().map(|e| e.bytes).sum::<usize>() + base_bytes)
-            .unwrap_or(base_bytes)
-            + view_bytes
+        let context_bytes = state.contexts.get(&key).map_or(base_bytes, |c| {
+            c.edits.iter().map(|e| e.bytes).sum::<usize>() + base_bytes
+        }) + view_bytes
             + edit_bytes;
         let total = state
             .contexts

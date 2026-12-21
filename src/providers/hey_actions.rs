@@ -28,6 +28,8 @@ fn field<'a>(params: &'a Value, key: &str) -> Result<&'a str, &'static str> {
     }
 }
 
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 fn prepare(method: &str, params: &Value) -> Result<(Vec<String>, Vec<u8>), &'static str> {
     let fields = params.as_object().ok_or("Invalid HEY parameters")?;
     let allowed: &[&str] = match method {
@@ -181,6 +183,17 @@ fn execute(
 }
 
 fn decode_message(params: &Value) -> Result<Value, &'static str> {
+    fn plain(mail: &mailparse::ParsedMail<'_>) -> Option<String> {
+        if mail.ctype.mimetype == "text/plain" {
+            return mail.get_body().ok();
+        }
+        mail.subparts.iter().find_map(plain)
+    }
+    fn attachments(mail: &mailparse::ParsedMail<'_>) -> usize {
+        usize::from(
+            mail.get_content_disposition().disposition == mailparse::DispositionType::Attachment,
+        ) + mail.subparts.iter().map(attachments).sum::<usize>()
+    }
     use base64::Engine;
     use mailparse::MailHeaderMap;
     let fields = params.as_object().ok_or("Invalid HEY parameters")?;
@@ -198,17 +211,6 @@ fn decode_message(params: &Value) -> Result<Value, &'static str> {
         .decode(encoded)
         .map_err(|_| "Invalid HEY encoding")?;
     let mail = mailparse::parse_mail(&bytes).map_err(|_| "Invalid HEY message")?;
-    fn plain(mail: &mailparse::ParsedMail<'_>) -> Option<String> {
-        if mail.ctype.mimetype == "text/plain" {
-            return mail.get_body().ok();
-        }
-        mail.subparts.iter().find_map(plain)
-    }
-    fn attachments(mail: &mailparse::ParsedMail<'_>) -> usize {
-        usize::from(
-            mail.get_content_disposition().disposition == mailparse::DispositionType::Attachment,
-        ) + mail.subparts.iter().map(attachments).sum::<usize>()
-    }
     if attachments(&mail)
         > params
             .get("attachments")
@@ -218,10 +220,7 @@ fn decode_message(params: &Value) -> Result<Value, &'static str> {
         return Err("HEY attachments need local files");
     }
     let thread = params.get("threadId").and_then(Value::as_str).unwrap_or("");
-    let thread = thread
-        .split_once(':')
-        .map(|(_, topic)| topic)
-        .unwrap_or(thread);
+    let thread = thread.split_once(':').map_or(thread, |(_, topic)| topic);
     let mut out = json!({"body":plain(&mail).unwrap_or_default(),
         "attachments":params.get("attachments").cloned().unwrap_or(json!([])),
         "draftId":params.get("draftId").cloned().unwrap_or(json!(""))});

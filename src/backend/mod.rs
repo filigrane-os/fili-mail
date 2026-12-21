@@ -4,6 +4,7 @@ mod methods;
 pub mod protocol;
 mod reader;
 mod rpc;
+#[allow(unsafe_code)] // raw stdin (poll and read) and the parent death signal over libc
 pub mod stdio;
 pub mod upload;
 use crate::{account, message};
@@ -37,19 +38,19 @@ impl Default for Session {
         }));
         let queries = std::sync::Arc::new(crate::cache::query::QueryCache::default());
         Self {
-            uploads: Default::default(),
-            reader: Default::default(),
+            uploads: std::sync::Mutex::default(),
+            reader: std::sync::Arc::default(),
             #[cfg(all(feature = "agent", unix))]
             agent_context: Default::default(),
             upload_jobs: tokio::sync::Semaphore::new(2),
             mail: crate::sync::Sync::new(gmail.clone(), jmap.clone(), queries.clone()),
             gmail,
-            auth: Default::default(),
+            auth: crate::auth::Session::default(),
             jmap,
             outbox,
             queries,
-            renders: Default::default(),
-            intents: Default::default(),
+            renders: std::sync::Arc::default(),
+            intents: std::sync::Arc::default(),
         }
     }
 }
@@ -72,6 +73,8 @@ impl Session {
     // Keep provider state machines behind heap indirection. Uploaded requests
     // re-enter this dispatcher; embedding every provider future here overflowed
     // the worker stack in the real Quickshell large-request integration test.
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     pub async fn dispatch(&self, method: &str, params: &Value) -> Result<Value, &'static str> {
         #[cfg(not(all(feature = "agent", unix)))]
         if method.starts_with("agent.") {
@@ -388,7 +391,7 @@ impl Session {
                         crate::calendar::diagnostics::local(params, operation, "authentication", e)
                     })?,
                 ),
-                Some("caldav") => None,
+                // CalDAV and unknown providers sign in without an OAuth token.
                 _ => None,
             };
             return Box::pin(crate::calendar::call(params, token.as_deref())).await;

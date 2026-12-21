@@ -1,5 +1,7 @@
 //! A small background lane warms the same caches used by interactive readers.
 //! Provider reads remain read-only; no mark-seen operation is issued here.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use futures_util::{StreamExt, stream};
 use tokio::sync::Semaphore;
@@ -7,9 +9,9 @@ use tokio::sync::Semaphore;
 // message/transport limits and can fetch larger messages normally.
 const MAX_AUTOMATIC_BYTES: u64 = 2 * 1024 * 1024;
 // With no new mail the caches hold what a new pass would fetch again: every message of the first page, from the server.
-const UNCHANGED_REFRESH: Duration = Duration::from_secs(30 * 60);
+const UNCHANGED_REFRESH: Duration = Duration::from_mins(30);
 // A pass that failed starts again sooner, but not at every check: one that always fails would read the page in a loop.
-const FAILED_RETRY: Duration = Duration::from_secs(10 * 60);
+const FAILED_RETRY: Duration = Duration::from_mins(10);
 
 pub(super) type Live = Arc<Mutex<bool>>;
 pub(super) type Warm = Arc<
@@ -44,7 +46,9 @@ impl Job {
                 {
                     complete.store(true, std::sync::atomic::Ordering::Release);
                 } else {
-                    *live.lock().unwrap_or_else(|e| e.into_inner()) = false;
+                    *live
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
                 }
             }
         });
@@ -76,7 +80,10 @@ impl Drop for Job {
     fn drop(&mut self) {
         // Writers hold this same short-lived lock around the final commit.
         // Thus no old generation can rename a cache file after cancellation returns.
-        *self.live.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        *self
+            .live
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
         self.task.abort();
     }
 }
@@ -332,7 +339,7 @@ pub(super) fn production(
                 .as_array()
                 .ok_or("preload_invalid_page")?
                 .iter()
-                .take(limit as usize)
+                .take(usize::try_from(limit).unwrap_or(usize::MAX))
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect();
@@ -440,7 +447,8 @@ mod tests {
     }
     #[tokio::test]
     async fn understated_or_transport_oversize_is_not_a_cacheable_result() {
-        let large = json!({"id":"large","body":"x".repeat(MAX_AUTOMATIC_BYTES as usize)});
+        let large =
+            json!({"id":"large","body":"x".repeat(usize::try_from(MAX_AUTOMATIC_BYTES).unwrap())});
         assert_eq!(
             small_body("imap:a", 100, || async { Ok(large) })
                 .await

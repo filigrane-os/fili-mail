@@ -153,7 +153,7 @@ where
         }
         match payload["nextPageToken"].as_str() {
             Some(next) if !next.is_empty() && next != page_token && out.len() < MAX_CONTACTS => {
-                page_token = next.to_owned()
+                next.clone_into(&mut page_token);
             }
             _ => return Ok(true),
         }

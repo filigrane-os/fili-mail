@@ -160,6 +160,8 @@ fn parse_message() -> Result<serde_json::Value, &'static str> {
     crate::message::parse(&bytes)
 }
 
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 pub fn run() {
     let cli = Cli::parse();
     let Some(command) = cli.command else {

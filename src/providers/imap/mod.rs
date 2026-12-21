@@ -66,7 +66,7 @@ async fn acquire(p: &Value) -> Result<(Wire, String)> {
 fn advertises(response: &[u8], capability: &str) -> bool {
     response.split(|b| *b == b'\n').any(|line| {
         let mut words = line
-            .split(|b| b.is_ascii_whitespace())
+            .split(u8::is_ascii_whitespace)
             .filter(|word| !word.is_empty());
         words.next() == Some(b"*".as_slice())
             && words
@@ -330,8 +330,9 @@ where
     }
     let port = settings[if smtp { "smtpPort" } else { "imapPort" }]
         .as_u64()
-        .filter(|p| *p > 0 && *p <= 65535)
-        .ok_or("invalid_params")? as u16;
+        .and_then(|p| u16::try_from(p).ok())
+        .filter(|p| *p > 0)
+        .ok_or("invalid_params")?;
     let loopback = matches!(host, "127.0.0.1" | "::1" | "localhost");
     let allow_self_signed = loopback && settings["insecure"] == true;
     // Bridge supports custom ports. Its clear greeting still requires STARTTLS;
@@ -369,7 +370,7 @@ async fn handshake(
     transport: Transport,
 ) -> Result<Wire> {
     if transport == Transport::Tls {
-        w = secure(w, host, allow_self_signed).await?
+        w = secure(w, host, allow_self_signed).await?;
     }
     if smtp {
         smtp_response(&mut w, 220).await?;
@@ -454,8 +455,7 @@ fn login_refusal(reply: &str) -> &'static str {
         .map(|(_, text)| text.trim_start())
         .and_then(|text| text.strip_prefix('['))
         .and_then(|text| text.split_once(']'))
-        .map(|(code, _)| code.split_whitespace().next().unwrap_or(""))
-        .unwrap_or("");
+        .map_or("", |(code, _)| code.split_whitespace().next().unwrap_or(""));
     match code.to_ascii_uppercase().as_str() {
         "AUTHORIZATIONFAILED" => "mail_auth_unauthorized",
         "EXPIRED" => "mail_auth_expired",
@@ -568,7 +568,8 @@ async fn call_inner(method: &str, p: &Value) -> Result<Value> {
     let sent = std::sync::atomic::AtomicBool::new(false);
     match tokio::time::timeout(CALL_BUDGET, async {
         let resolved = resolve_account(p, method).await?;
-        execute(method, &resolved, &sent).await
+        // Boxed: the future of the method match is the size of its biggest arm (~24 KiB), and every caller would carry it
+        Box::pin(execute(method, &resolved, &sent)).await
     })
     .await
     {
@@ -653,6 +654,8 @@ fn unsafe_fetch(command: &str) -> bool {
         .split(|c: char| c.is_whitespace() || c == '(' || c == ')')
         .any(|part| matches!(part, "RFC822" | "RFC822.TEXT" | "BODY"))
 }
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 async fn execute(method: &str, p: &Value, sent: &std::sync::atomic::AtomicBool) -> Result<Value> {
     credentials(p)?;
     if matches!(
@@ -848,7 +851,7 @@ fn smtp_data(body: &[u8]) -> Result<Vec<u8>> {
     {
         let l = l.strip_suffix(b"\r").unwrap_or(l);
         if l.starts_with(b".") {
-            encoded.push(b'.')
+            encoded.push(b'.');
         }
         encoded.extend_from_slice(l);
         encoded.extend_from_slice(b"\r\n");
@@ -857,18 +860,18 @@ fn smtp_data(body: &[u8]) -> Result<Vec<u8>> {
     Ok(encoded)
 }
 async fn send(p: &Value) -> Result<Value> {
-    let body = STANDARD
-        .decode(string(p, "body")?)
-        .map_err(|_| "invalid_params")?;
-    if body.len() > LIMIT {
-        return Err("invalid_params");
-    }
     fn address(s: &str) -> Result<&str> {
         if s.is_empty() || !safe(s) || s.bytes().any(|b| b"<> ".contains(&b)) {
             Err("invalid_params")
         } else {
             Ok(s)
         }
+    }
+    let body = STANDARD
+        .decode(string(p, "body")?)
+        .map_err(|_| "invalid_params")?;
+    if body.len() > LIMIT {
+        return Err("invalid_params");
     }
     let from = address(string(p, "from")?)?;
     let to = p["recipients"]

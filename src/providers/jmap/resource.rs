@@ -73,15 +73,16 @@ fn trim(value: &Value) -> String {
     text(value).trim().to_owned()
 }
 fn array(value: &Value) -> &[Value] {
-    value.as_array().map(Vec::as_slice).unwrap_or(&[])
+    value.as_array().map_or(&[][..], Vec::as_slice)
 }
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn count(value: &Value) -> u64 {
     value
         .as_f64()
         .or_else(|| value.as_str().and_then(|s| s.trim().parse().ok()))
         .filter(|n| n.is_finite() && *n > 0.0)
-        .map(|n| n.floor() as u64)
-        .unwrap_or(0)
+        .map_or(0, |n| n.floor() as u64)
 }
 fn set(value: &Value) -> bool {
     !value.is_null() && value != false
@@ -231,34 +232,6 @@ fn mime_type(kind: &str, charset: &str) -> String {
 /// the single entry in bodyValues. Structural text has a conservative 6x budget
 /// covering preview HTML escaping, JSON escaping and encoded address phrases.
 pub(super) fn validate_budget(email: &Value, full: bool) -> Result<(), &'static str> {
-    const LIMIT: usize = 32 * 1024 * 1024;
-    struct Counter {
-        used: usize,
-    }
-    impl std::io::Write for Counter {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            if bytes.len() > LIMIT / 6 - self.used {
-                return Err(std::io::Error::other("resource budget"));
-            }
-            self.used += bytes.len();
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let mut counter = Counter { used: 0 };
-    if let Some(fields) = email.as_object() {
-        for (name, value) in fields {
-            if name == "bodyValues" || (name == "bodyStructure" && !full) {
-                continue;
-            }
-            serde_json::to_writer(&mut counter, value).map_err(|_| "jmap_response_too_large")?;
-        }
-    }
-    let mut remaining = LIMIT
-        .checked_sub(counter.used * 6 + 1024)
-        .ok_or("jmap_response_too_large")?;
     fn charge(remaining: &mut usize, n: usize) -> Result<(), &'static str> {
         *remaining = remaining.checked_sub(n).ok_or("jmap_response_too_large")?;
         Ok(())
@@ -306,6 +279,34 @@ pub(super) fn validate_budget(email: &Value, full: bool) -> Result<(), &'static 
         }
         Ok(())
     }
+    const LIMIT: usize = 32 * 1024 * 1024;
+    struct Counter {
+        used: usize,
+    }
+    impl std::io::Write for Counter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if bytes.len() > LIMIT / 6 - self.used {
+                return Err(std::io::Error::other("resource budget"));
+            }
+            self.used += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut counter = Counter { used: 0 };
+    if let Some(fields) = email.as_object() {
+        for (name, value) in fields {
+            if name == "bodyValues" || (name == "bodyStructure" && !full) {
+                continue;
+            }
+            serde_json::to_writer(&mut counter, value).map_err(|_| "jmap_response_too_large")?;
+        }
+    }
+    let mut remaining = LIMIT
+        .checked_sub(counter.used * 6 + 1024)
+        .ok_or("jmap_response_too_large")?;
     if full && email["bodyStructure"].is_object() {
         walk(
             &email["bodyStructure"],

@@ -321,6 +321,8 @@ async fn tls_verifies_issuer_and_original_hostname_before_http() {
     assert!(peer.wait().unwrap().success());
 }
 
+// test fixture values are small
+#[allow(clippy::cast_possible_truncation)]
 fn gradient(width: u32, height: u32, alpha: bool) -> image::DynamicImage {
     let pixel = |x: u32, y: u32| {
         let a = if alpha && x < width / 2 { 0 } else { 255 };
@@ -444,7 +446,7 @@ fn a_shrunk_image_is_prepared_once_and_reused() {
     }
 }
 
-fn png_chunk(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+fn png_chunk(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
     let mut chunk = kind.to_vec();
     chunk.extend(body);
     let mut crc = u32::MAX;
@@ -458,7 +460,7 @@ fn png_chunk(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
             };
         }
     }
-    let mut out = (body.len() as u32).to_be_bytes().to_vec();
+    let mut out = u32::try_from(body.len()).unwrap().to_be_bytes().to_vec();
     out.extend(chunk);
     out.extend((!crc).to_be_bytes());
     out
@@ -471,14 +473,16 @@ fn png_header(width: u32, height: u32, depth: u8, color: u8) -> Vec<u8> {
     ihdr.extend(height.to_be_bytes());
     ihdr.extend([depth, color, 0, 0, 0]);
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-    out.extend(png_chunk(b"IHDR", &ihdr));
-    out.extend(png_chunk(b"IDAT", &[]));
+    out.extend(png_chunk(*b"IHDR", &ihdr));
+    out.extend(png_chunk(*b"IDAT", &[]));
     out
 }
 
 // An 8-bit RGB PNG stored with Adam7 interlacing, which the `image` encoder
 // cannot write. The decoder assembles such a file in a second full-size
 // buffer, which is what the guard prices at twice the decoded size.
+// test fixture values are small
+#[allow(clippy::cast_possible_truncation)]
 fn interlaced_png(width: u32, height: u32) -> Vec<u8> {
     use std::io::Write;
     const PASSES: [(u32, u32, u32, u32); 7] = [
@@ -513,9 +517,9 @@ fn interlaced_png(width: u32, height: u32) -> Vec<u8> {
     ihdr.extend(height.to_be_bytes());
     ihdr.extend([8, 2, 0, 0, 1]);
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-    out.extend(png_chunk(b"IHDR", &ihdr));
-    out.extend(png_chunk(b"IDAT", &raw.finish().unwrap()));
-    out.extend(png_chunk(b"IEND", &[]));
+    out.extend(png_chunk(*b"IHDR", &ihdr));
+    out.extend(png_chunk(*b"IDAT", &raw.finish().unwrap()));
+    out.extend(png_chunk(*b"IEND", &[]));
     out
 }
 
@@ -591,17 +595,21 @@ mod counting {
         }
     }
 
+    // SAFETY: every method forwards to System with the same arguments, so System's guarantees hold
     unsafe impl GlobalAlloc for Counting {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             grow(layout.size());
+            // SAFETY: the caller's GlobalAlloc contract is passed on to System unchanged
             unsafe { System.alloc(layout) }
         }
         unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
             grow(layout.size());
+            // SAFETY: the caller's GlobalAlloc contract is passed on to System unchanged
             unsafe { System.alloc_zeroed(layout) }
         }
         unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
             shrink(layout.size());
+            // SAFETY: the caller's GlobalAlloc contract is passed on to System unchanged
             unsafe { System.dealloc(ptr, layout) }
         }
         unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new: usize) -> *mut u8 {
@@ -610,6 +618,7 @@ mod counting {
             } else {
                 shrink(layout.size() - new);
             }
+            // SAFETY: the caller's GlobalAlloc contract is passed on to System unchanged
             unsafe { System.realloc(ptr, layout, new) }
         }
     }
@@ -644,6 +653,8 @@ fn an_over_budget_image_is_refused_before_anything_is_allocated() {
 }
 
 #[test]
+// test fixture values are small
+#[allow(clippy::cast_possible_truncation)]
 fn an_accepted_image_never_exceeds_the_allocation_budget() {
     // Real work with the locked `image` version: the peak of the whole decode,
     // resize and encode has to stay inside the budget for every image the guard
@@ -696,6 +707,8 @@ fn an_accepted_interlaced_png_never_exceeds_the_allocation_budget() {
 }
 
 // A progressive JPEG keeps a coefficient for every component of every pixel.
+// test fixture values are small
+#[allow(clippy::cast_possible_truncation)]
 fn progressive_jpeg(picture: &image::RgbImage) -> Vec<u8> {
     let mut out = Vec::new();
     let mut encoder = jpeg_encoder::Encoder::new(&mut out, 90);

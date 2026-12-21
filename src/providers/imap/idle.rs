@@ -41,10 +41,10 @@ struct Timing {
 }
 
 const TIMING: Timing = Timing {
-    refresh: Duration::from_secs(4 * 60),
+    refresh: Duration::from_mins(4),
     coalesce: Duration::from_secs(2),
     first_retry: Duration::from_secs(5),
-    last_retry: Duration::from_secs(5 * 60),
+    last_retry: Duration::from_mins(5),
 };
 
 /// Keep an IDLE session open for `account` until the task is aborted, waking
@@ -58,7 +58,7 @@ pub(crate) async fn watch(account: String, changed: Arc<Notify>) {
         &changed,
         TIMING,
     )
-    .await
+    .await;
 }
 
 struct Backoff {
@@ -105,7 +105,7 @@ fn jitter(delay: Duration) -> Duration {
     let seed = SystemTime::UNIX_EPOCH
         .elapsed()
         .map_or(0, |since| since.as_nanos());
-    delay + Duration::from_nanos((seed % spread) as u64)
+    delay + Duration::from_nanos(u64::try_from(seed % spread).unwrap_or(u64::MAX))
 }
 
 async fn supervise<F, Fut>(resolve: F, changed: &Notify, timing: Timing)
@@ -200,7 +200,7 @@ async fn session(
             // cannot hold off either the wake or the refresh.
             tokio::select! {
                 biased;
-                _ = tokio::time::sleep_until(wake) => {
+                () = tokio::time::sleep_until(wake) => {
                     let now = Instant::now();
                     if due.is_some_and(|due| due <= now) {
                         due = None;

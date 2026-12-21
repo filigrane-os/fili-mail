@@ -1,5 +1,7 @@
 //! Autonomous unread checking uses saved settings and keyring credentials;
 //! no open window, QML timer, or UI-owned token is required.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 
 impl Session {

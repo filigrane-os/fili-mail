@@ -12,19 +12,6 @@ struct HeyAttachments {
 
 impl HeyAttachments {
     fn from_raw(raw: &str) -> Result<Self, &'static str> {
-        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-        #[cfg(unix)]
-        use std::{
-            io::{Read, Write},
-            os::unix::fs::{DirBuilderExt, OpenOptionsExt},
-        };
-        if raw.len() > 16 * 1024 * 1024 * 4 / 3 + 4 {
-            return Err("outbox_invalid_payload");
-        }
-        let bytes = URL_SAFE_NO_PAD
-            .decode(raw)
-            .map_err(|_| "outbox_invalid_payload")?;
-        let mail = mailparse::parse_mail(&bytes).map_err(|_| "outbox_invalid_payload")?;
         fn collect(
             mail: &mailparse::ParsedMail<'_>,
             depth: usize,
@@ -40,8 +27,7 @@ impl HeyAttachments {
                     disposition
                         .params
                         .get("filename")
-                        .map(String::as_str)
-                        .unwrap_or("attachment"),
+                        .map_or("attachment", String::as_str),
                 );
                 if name.is_empty()
                     || name.len() > 240
@@ -64,6 +50,19 @@ impl HeyAttachments {
             }
             Ok(())
         }
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        #[cfg(unix)]
+        use std::{
+            io::{Read, Write},
+            os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+        };
+        if raw.len() > 16 * 1024 * 1024 * 4 / 3 + 4 {
+            return Err("outbox_invalid_payload");
+        }
+        let bytes = URL_SAFE_NO_PAD
+            .decode(raw)
+            .map_err(|_| "outbox_invalid_payload")?;
+        let mail = mailparse::parse_mail(&bytes).map_err(|_| "outbox_invalid_payload")?;
         let mut files = Vec::new();
         collect(&mail, 0, &mut files, &mut 0)?;
         let mut staged = Self {

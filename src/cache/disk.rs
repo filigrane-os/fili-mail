@@ -1,4 +1,6 @@
 //! Shared byte budget for disposable body and resource caches only.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 pub(super) const MAX_DISK_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_DISK_ENTRIES: usize = 4096;
@@ -11,6 +13,8 @@ pub(super) fn reserve(
 ) -> Result<()> {
     reserve_limit(root, incoming, protected, MAX_DISK_BYTES)
 }
+// the names compared are ones this app writes itself, in lowercase
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
 fn reserve_limit(
     root: &Path,
     incoming: u64,

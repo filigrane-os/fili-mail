@@ -1,6 +1,7 @@
 //! A link to one message that survives its moves between folders: `message:%3CMESSAGE-ID%3E`, built from the
 //! Message-ID header (the scheme of Apple Mail). `fili-mail LINK` opens it. No `//`: what follows would be a host name,
 //! where an encoded `<` is not allowed, and Qt then reads the whole address as empty.
+use std::fmt::Write as _;
 
 const MAX: usize = 998;
 
@@ -24,7 +25,7 @@ pub fn url(message_id: &str) -> Option<String> {
         if b.is_ascii_alphanumeric() || b"-._~@+=$!".contains(&b) {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            let _ = write!(out, "%{b:02X}");
         }
     }
     out.push_str("%3E");

@@ -161,6 +161,8 @@ impl Reader<'_> {
         (!name.contains(&0)).then_some(name)
     }
 
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     fn value(&mut self, depth: usize) -> Option<Value> {
         if depth > 32 {
             return None;

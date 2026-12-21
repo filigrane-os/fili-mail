@@ -1,4 +1,6 @@
 //! Session-owned query cache. Only presentation snapshots cross to the UI.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
@@ -36,11 +38,11 @@ impl Default for State {
     }
 }
 fn now() -> u64 {
-    SystemTime::now()
+    let millis = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default()
-        .as_millis()
-        .min(u64::MAX as u128) as u64
+        .as_millis();
+    u64::try_from(millis).unwrap_or(u64::MAX)
 }
 fn metadata(value: &Value) -> Value {
     json!({"version":2,"account":value["account"],"profile":value["profile"],"labels":value["labels"],"session":value["session"]})
@@ -75,17 +77,17 @@ fn terms(query: &str) -> Vec<String> {
     let mut quoted = false;
     for c in query.trim().to_lowercase().chars() {
         if c == '"' {
-            quoted = !quoted
+            quoted = !quoted;
         } else if c.is_whitespace() && !quoted {
             if !word.is_empty() {
-                out.push(std::mem::take(&mut word))
+                out.push(std::mem::take(&mut word));
             }
         } else {
-            word.push(c)
+            word.push(c);
         }
     }
     if !word.is_empty() {
-        out.push(word)
+        out.push(word);
     }
     if out.iter().any(|s| s.starts_with('-') || s.contains(':')) {
         vec![]
@@ -139,13 +141,13 @@ fn eligible(provider: &str, query: &str, row: &Value) -> bool {
             for ch in quoted.chars() {
                 if escaped {
                     name.push(ch);
-                    escaped = false
+                    escaped = false;
                 } else if ch == '\\' {
-                    escaped = true
+                    escaped = true;
                 } else if ch == '"' {
                     break;
                 } else {
-                    name.push(ch)
+                    name.push(ch);
                 }
             }
             name
@@ -247,7 +249,7 @@ fn merge(exact: &Value, local: &[Value]) -> Vec<Value> {
             continue;
         };
         if let Some(index) = positions.get(id) {
-            out[*index] = row.clone()
+            out[*index] = row.clone();
         } else {
             positions.insert(id.to_owned(), out.len());
             out.push(row.clone());
@@ -331,8 +333,7 @@ impl QueryCache {
                 .unwrap_or_else(|_| store::empty());
             let expected = account
                 .split_once(':')
-                .map(|(_, email)| email)
-                .unwrap_or(&account);
+                .map_or(account.as_str(), |(_, email)| email);
             if state.store["account"]
                 .as_str()
                 .is_some_and(|stored| !stored.is_empty() && !stored.eq_ignore_ascii_case(expected))
@@ -401,6 +402,8 @@ impl QueryCache {
         map.insert(account.into(), state.clone());
         Ok(state)
     }
+    // one linear sequence of steps; splitting it would scatter the flow; float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+    #[allow(clippy::too_many_lines, clippy::cast_precision_loss)]
     pub async fn call(&self, method: &str, params: &Value) -> Result<Value> {
         validate_params(params, false)?;
         let account = field(params, "accountId")?.to_lowercase();
@@ -420,8 +423,7 @@ impl QueryCache {
                     };
                 let expected = account
                     .split_once(':')
-                    .map(|(_, email)| email)
-                    .unwrap_or(&account);
+                    .map_or(account.as_str(), |(_, email)| email);
                 let stored = state.store["account"].as_str().unwrap_or("");
                 if !stored.is_empty() && !stored.eq_ignore_ascii_case(expected) {
                     state.store = store::empty();
@@ -460,7 +462,7 @@ impl QueryCache {
                 provider,
             );
             let stamp = entry["at"].as_f64().unwrap_or(0.0);
-            let ttl = params["ttlMs"].as_f64().unwrap_or(300000.0).max(0.0);
+            let ttl = params["ttlMs"].as_f64().unwrap_or(300_000.0).max(0.0);
             return Ok(
                 json!({"key":key,"entry":entry,"summaries":merge(&entry["summaries"],&local),"local":local,"stale":stale(stamp,now() as f64,ttl)}),
             );
@@ -505,7 +507,7 @@ impl QueryCache {
                     Value::Null
                 };
                 if let Some(email) = next["profile"]["email"].as_str().filter(|s| !s.is_empty()) {
-                    next["account"] = json!(email)
+                    next["account"] = json!(email);
                 }
                 json!({"profile":next["profile"],"account":next["account"]})
             }
@@ -524,7 +526,7 @@ impl QueryCache {
                     if !current.is_empty() && !current.eq_ignore_ascii_case(email) {
                         next = store::empty();
                     }
-                    next["account"] = json!(email)
+                    next["account"] = json!(email);
                 }
                 json!({"store":metadata(&next)})
             }

@@ -29,6 +29,7 @@
 //!   sign-out may not have been done, and the window says so rather than outwaiting its own 30 seconds.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -44,7 +45,7 @@ use crate::auth::m365::{
 };
 
 const MAX_PENDING: usize = 4;
-const DONE_TTL: Duration = Duration::from_secs(5 * 60);
+const DONE_TTL: Duration = Duration::from_mins(5);
 /// How long a poll waits for its exchange: above the login request's own 20 seconds, below the 30 the
 /// desktop waits for an answer.
 const POLL_WAIT: Duration = Duration::from_secs(24);
@@ -107,6 +108,8 @@ pub(super) static SHORT_LANE_WAIT: Mutex<Option<Duration>> = Mutex::new(None);
 
 /// `work`, which waits for the mailbox's refresh lane, or `m365_timeout` once `LANE_WAIT` has passed:
 /// a wait still for the lane then did nothing, and one that got it finishes on a task of its own.
+// the literal stands in for a value only set under cfg(test)
+#[allow(clippy::unnecessary_literal_unwrap)]
 pub(super) async fn within_lane_wait<T>(
     work: impl Future<Output = Result<T, &'static str>>,
 ) -> Result<T, &'static str> {
@@ -187,8 +190,10 @@ fn handle() -> String {
     digest
         .iter()
         .take(16)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+        .fold(String::with_capacity(32), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
 }
 
 /// `https` on one of Microsoft's sign-in pages, with nothing added: no user name, port or fragment.
@@ -284,7 +289,9 @@ pub(super) async fn begin(request: &Value) -> Result<Value, &'static str> {
             .filter_map(|(id, entry)| pending(entry).map(|expires| (expires, id.clone())))
             .min()
             .map(|(_, id)| id);
-        oldest.iter().for_each(|id| drop(map.remove(id)));
+        if let Some(id) = &oldest {
+            drop(map.remove(id));
+        }
     }
     map.insert(
         request_id.clone(),

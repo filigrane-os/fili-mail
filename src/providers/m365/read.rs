@@ -155,7 +155,7 @@ async fn full_message(graph: &Graph, roles: &Roles, id: &str) -> Result<Value, &
     let (message, mime) = tokio::try_join!(graph.header(&graph_id), graph.mime(&graph_id))?;
     let size = mime.len();
     let payload = parse(mime).await?;
-    Ok(model::full(&message, roles, id.to_owned(), payload, size))
+    Ok(model::full(&message, roles, id, payload, size))
 }
 
 async fn parse(mime: Vec<u8>) -> Result<Value, &'static str> {

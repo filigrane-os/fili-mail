@@ -2,6 +2,7 @@
 //! no images) becomes the small HTML subset that Qt's rich text shows. Link targets come only from the
 //! engine's vetted link list (http, https, mailto), matched by their text.
 use serde_json::Value;
+use std::fmt::Write as _;
 
 const MAX_OUT: usize = 512 * 1024;
 
@@ -108,7 +109,7 @@ fn look(node: &Value) -> Look {
             "background-color" | "background" => l.background = colour(value).or(l.background),
             "text-align" => l.align = aligned(value).or(l.align),
             "font-weight" => {
-                l.bold = value == "bold" || value.parse::<u32>().is_ok_and(|w| w >= 600)
+                l.bold = value == "bold" || value.parse::<u32>().is_ok_and(|w| w >= 600);
             }
             "font-style" => l.italic = value == "italic",
             "text-decoration" => l.underline = value.contains("underline"),
@@ -133,6 +134,8 @@ struct Writer<'a> {
 
 impl Writer<'_> {
     /// Rich text of a node; empty when the node shows nothing.
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     fn node(&mut self, node: &Value, pre: bool) -> String {
         if self.out_len > MAX_OUT {
             return String::new();
@@ -180,10 +183,10 @@ impl Writer<'_> {
         if shown && name != "a" {
             let mut style = String::new();
             if let Some(c) = &look.color {
-                style += &format!("color:{c};");
+                let _ = write!(style, "color:{c};");
             }
             if let Some(c) = &look.background {
-                style += &format!("background-color:{c};");
+                let _ = write!(style, "background-color:{c};");
             }
             if !style.is_empty() {
                 inner = format!("<span style=\"{style}\">{inner}</span>");
@@ -239,9 +242,12 @@ impl Writer<'_> {
             "u" | "ins" if shown => wrap("u", &inner),
             "s" | "strike" | "del" if shown => wrap("s", &inner),
             "code" | "tt" | "kbd" | "samp" if shown => wrap("code", &inner),
-            "sub" | "sup" if shown => wrap(&name, &inner),
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if shown => wrap(&name, &inner),
-            "p" | "ul" | "ol" | "li" | "blockquote" | "pre" if shown => wrap(&name, &inner),
+            "sub" | "sup" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "ul" | "ol" | "li"
+            | "blockquote" | "pre"
+                if shown =>
+            {
+                wrap(&name, &inner)
+            }
             "div" | "section" | "article" | "header" | "footer" | "tr" | "table" | "center"
             | "address" | "figure" | "main" | "aside" | "nav"
                 if shown =>
@@ -306,7 +312,7 @@ pub fn rich_text(render: &Value, links: &Value, store: Store<'_>) -> String {
         html = html.replace("<br><br><br>", "<br><br>");
     }
     let html = html
-        .trim_start_matches(|c: char| c == ' ')
+        .trim_start_matches(' ')
         .trim_start_matches("<br>")
         .to_owned();
     if html.replace("<br>", "").trim().is_empty() {
@@ -321,6 +327,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    // test helper: owned arguments keep the call sites short
+    #[allow(clippy::needless_pass_by_value)]
     fn el(name: &str, children: Vec<Value>) -> Value {
         json!({"type":"element","name":name,"attrs":[],"selfClosing":false,"children":children})
     }

@@ -4,6 +4,7 @@
 use crate::backend::Session;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::hash::BuildHasher;
 
 /// The unread count of one `imap.count` answer; `None` when the answer carries no number.
 pub fn unread_of(answer: &Value) -> Option<u64> {
@@ -12,7 +13,7 @@ pub fn unread_of(answer: &Value) -> Option<u64> {
 
 /// Puts each folder's count in its `unread` field. A folder with no answer keeps the count it had (the one from the
 /// last time, or 0), so one failed request does not blank a badge.
-pub fn apply(folders: &mut [Value], counts: &HashMap<String, u64>) {
+pub fn apply<S: BuildHasher>(folders: &mut [Value], counts: &HashMap<String, u64, S>) {
     for folder in folders {
         let id = folder["id"].as_str().unwrap_or("");
         if let Some(n) = counts.get(id) {
@@ -23,10 +24,10 @@ pub fn apply(folders: &mut [Value], counts: &HashMap<String, u64>) {
 
 /// What to remember for the next load: the counts of the folders that still exist, the fresh answer over the old one.
 /// A folder deleted or renamed since drops out, so its number cannot come back.
-pub fn remembered(
+pub fn remembered<S: BuildHasher, T: BuildHasher>(
     folders: &[Value],
-    old: &HashMap<String, u64>,
-    fresh: &HashMap<String, u64>,
+    old: &HashMap<String, u64, S>,
+    fresh: &HashMap<String, u64, T>,
 ) -> HashMap<String, u64> {
     folders
         .iter()
@@ -47,17 +48,17 @@ pub async fn fetch(session: &Session, account: &str, folders: &[Value]) -> HashM
     let mut counts = HashMap::new();
     for id in folders.iter().filter_map(|f| f["id"].as_str()) {
         let params = json!({"accountId": account, "labelId": id});
-        if let Ok(answer) = session.dispatch("imap.count", &params).await {
-            if let Some(n) = unread_of(&answer) {
-                counts.insert(id.to_owned(), n);
-            }
+        if let Ok(answer) = session.dispatch("imap.count", &params).await
+            && let Some(n) = unread_of(&answer)
+        {
+            counts.insert(id.to_owned(), n);
         }
     }
     counts
 }
 
 /// Whether the folders are the ones the counts were made for (a folder created, renamed or deleted since changes it).
-pub fn same_folders(folders: &[Value], counts: &HashMap<String, u64>) -> bool {
+pub fn same_folders<S: BuildHasher>(folders: &[Value], counts: &HashMap<String, u64, S>) -> bool {
     folders.len() == counts.len()
         && folders
             .iter()

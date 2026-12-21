@@ -12,6 +12,8 @@ use super::super::model::{self, Folder, Query, Role, Roles, Scope};
 use super::super::{call, ids, send, signin};
 use super::{ACCOUNT, CLIENT, gid, oid};
 
+// test helper: owned arguments keep the call sites short
+#[allow(clippy::needless_pass_by_value)]
 fn b64(value: Value) -> String {
     URL_SAFE_NO_PAD.encode(value.to_string())
 }
@@ -123,6 +125,8 @@ fn queries_are_the_role_and_text_forms_and_nothing_else() {
     );
 }
 
+// test helper: owned arguments keep the call sites short
+#[allow(clippy::needless_pass_by_value)]
 fn graph_message(change: Value) -> Value {
     let mut message = json!({
         "id": gid(1), "parentFolderId": "folder-inbox", "subject": "Hello", "isRead": false,
@@ -399,7 +403,7 @@ fn a_send_body_is_exactly_canonical_base64url_within_the_ceiling() {
             "m365_message_too_large",
         ),
     ] {
-        assert_eq!(send::decode(&bad), Err(expected), "{:.20}", bad);
+        assert_eq!(send::decode(&bad), Err(expected), "{bad:.20}");
     }
     assert!(send::decode(&URL_SAFE_NO_PAD.encode(vec![b'x'; ceiling])).is_ok());
 }

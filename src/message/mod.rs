@@ -144,10 +144,8 @@ fn unfold_header(raw: &[u8]) -> String {
     while index < raw.len() {
         let newline = if raw[index..].starts_with(b"\r\n") {
             2
-        } else if raw[index] == b'\n' {
-            1
         } else {
-            0
+            usize::from(raw[index] == b'\n')
         };
         if newline > 0
             && raw

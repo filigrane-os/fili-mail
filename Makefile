@@ -21,12 +21,18 @@ TARGET_DIR ?= $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)
 QMAKE ?= $(firstword $(wildcard /usr/lib/qt6/bin/qmake6 /usr/lib64/qt6/bin/qmake6 /usr/lib/qt6/bin/qmake /usr/lib64/qt6/bin/qmake) $(shell command -v qmake6 qmake-qt6 2>/dev/null))
 export QMAKE
 
-.PHONY: all build dev run test install install-data uninstall
+.PHONY: all build check dev run test install install-data uninstall
 
 all: build
 
 build:
 	$(CARGO) build --release --locked
+
+# Formatting and clippy (pedantic + perf, from [lints] in Cargo.toml), with the window and without it as the tests build.
+check:
+	$(CARGO) fmt --all --check
+	$(CARGO) clippy --release --locked --all-targets -- -D warnings
+	$(CARGO) clippy --locked --all-targets --no-default-features --features integration-test-credentials -- -D warnings
 
 # The engine tests link without Qt. They run in debug with the test credential store: the integration tests of tests/cli.rs
 # need it (it refuses release builds), otherwise they look for a Secret Service and stop at auth_signed_out.

@@ -13,7 +13,8 @@ pub struct Output {
 }
 async fn read(mut pipe: impl AsyncRead + Unpin, limit: usize) -> Result<Vec<u8>, &'static str> {
     let mut out = Vec::new();
-    let mut bytes = [0; 16384];
+    // On the heap: an array held across the await would make every future that runs a process 32 KiB bigger
+    let mut bytes = vec![0; 16384];
     loop {
         let count = pipe
             .read(&mut bytes)
@@ -73,7 +74,7 @@ pub(super) async fn run_with_stderr_limit(
             Ok(())
         };
         let wait = async { child.wait().await.map_err(|_| "process_wait_failed") };
-        let (_, stdout, stderr, status) =
+        let ((), stdout, stderr, status) =
             tokio::try_join!(write, read(stdout, limit), read(stderr, stderr_limit), wait)?;
         Ok(Output {
             success: status.success(),
@@ -93,6 +94,7 @@ pub(super) async fn run_with_stderr_limit(
 }
 
 #[cfg(all(test, unix))]
+#[allow(unsafe_code)] // tests drive the OS directly (fork, flock, fifos, descriptors, environment)
 mod tests {
     use super::*;
     #[tokio::test]
@@ -168,12 +170,14 @@ mod tests {
         task.abort();
         let _ = task.await;
         for _ in 0..100 {
+            // SAFETY: integer arguments only; signal 0 only checks that the process exists
             if unsafe { libc::kill(pid, 0) } != 0 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert_ne!(
+            // SAFETY: integer arguments only; signal 0 only checks that the process exists
             unsafe { libc::kill(pid, 0) },
             0,
             "cancelled child must be gone"

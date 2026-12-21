@@ -16,6 +16,8 @@ impl Temp {
     fn account(&self) -> PathBuf {
         self.0.join("fili-mail/bodies/account-you_40example.org")
     }
+    // test helper: owned arguments keep the call sites short
+    #[allow(clippy::needless_pass_by_value)]
     fn call(&self, method: &str, extra: Value) -> Result<Value> {
         let mut params = json!({"accountId":"you@example.org", "id":"message"});
         for (key, value) in extra.as_object().unwrap() {
