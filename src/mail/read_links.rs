@@ -49,12 +49,6 @@ pub(super) fn destination(value: &str) -> Option<&str> {
 }
 
 pub(super) fn link(node: &Value, children: &[Value]) -> Option<Value> {
-    let attrs = node["attrs"].as_array()?;
-    let href = attrs.iter().find(|attr| attr["name"] == "href")?["value"].as_str()?;
-    // Document attributes retain HTML entities for serialization. Decode once
-    // before checking and exporting the exact destination a caller will use.
-    let href = attribute_value(href);
-    let href = destination(&href)?;
     fn text(node: &Value, out: &mut String) {
         // Malformed nested anchors have their own entry. Do not duplicate
         // their labels at every ancestor and amplify a bounded document.
@@ -69,6 +63,12 @@ pub(super) fn link(node: &Value, children: &[Value]) -> Option<Value> {
             }
         }
     }
+    let attrs = node["attrs"].as_array()?;
+    let href = attrs.iter().find(|attr| attr["name"] == "href")?["value"].as_str()?;
+    // Document attributes retain HTML entities for serialization. Decode once
+    // before checking and exporting the exact destination a caller will use.
+    let href = attribute_value(href);
+    let href = destination(&href)?;
     let mut label = String::new();
     for child in children {
         text(child, &mut label);

@@ -14,7 +14,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) fn listen(inner: &Arc<Inner>) -> Result<(), &'static str> {
     // The caller holds the exclusive lease and the state mutex. No successor
     // can replace this socket until every in-flight durable write releases it.
-    let root = inner.root.clone().map(Ok).unwrap_or_else(storage::home)?;
+    let root = inner.root.clone().map_or_else(storage::home, Ok)?;
     let endpoint = LocalEndpoint::outbox(&root)?;
     let listener = endpoint.listen()?;
     let owner = Arc::downgrade(inner);
@@ -45,7 +45,7 @@ pub(super) fn listen(inner: &Arc<Inner>) -> Result<(), &'static str> {
     inner
         .jobs
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .push(task);
     Ok(())
 }
@@ -143,8 +143,9 @@ async fn write_frame<S: AsyncWrite + Unpin>(
     if bytes.len() > limit {
         return Err("outbox_invalid_params");
     }
+    let length = u32::try_from(bytes.len()).map_err(|_| "outbox_invalid_params")?;
     stream
-        .write_u32(bytes.len() as u32)
+        .write_u32(length)
         .await
         .map_err(|_| "outbox_owner_unavailable")?;
     stream

@@ -101,6 +101,8 @@ fn get_request() -> Request {
 }
 
 #[tokio::test]
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 async fn mail_send_preview_reads_google_identity_without_mutation_or_local_writes() {
     use crate::mail::tests::{account_fixture, fixture_tree, isolated};
     use serde_json::json;

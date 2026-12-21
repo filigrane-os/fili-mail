@@ -8,7 +8,7 @@ fn smoke() {
 
 #[test]
 fn malicious_resources_remain_inert_with_images_and_sender_colors_enabled() {
-    let source = r#"<body background='https://tracker.example/a'><div style='background-image:&#117;rl(https://tracker.example/b);color:red'><img src='https://tracker.example/c'><input src='file:///tmp/secret'><span style='background:u\72l(https://tracker.example/d)'>safe</span></div></body>"#;
+    let source = r"<body background='https://tracker.example/a'><div style='background-image:&#117;rl(https://tracker.example/b);color:red'><img src='https://tracker.example/c'><input src='file:///tmp/secret'><span style='background:u\72l(https://tracker.example/d)'>safe</span></div></body>";
     for allow in [false, true] {
         let result = sanitize(
             source,
@@ -56,8 +56,7 @@ fn rendered_node_count(node: &Value) -> usize {
     1 + node
         .get("children")
         .and_then(Value::as_array)
-        .map(|children| children.iter().map(rendered_node_count).sum())
-        .unwrap_or(0)
+        .map_or(0, |children| children.iter().map(rendered_node_count).sum())
 }
 
 #[test]
@@ -104,7 +103,7 @@ fn native_output_cannot_trigger_qt_resource_requests() {
                     let _=stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nContent-Type: image/png\r\nConnection: close\r\n\r\n\x89PNG\r\n\x1a\n");
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(2))
+                    std::thread::sleep(Duration::from_millis(2));
                 }
                 Err(_) => break,
             }

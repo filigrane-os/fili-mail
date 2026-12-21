@@ -1,6 +1,7 @@
 //! A filter: conditions, an optional delay and actions, kept in `~/.config/filigrane/fili-mail-filters.toml`.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 pub const MAX_FILTERS: usize = 100;
@@ -238,7 +239,13 @@ impl Filter {
                 .push(serde_json::json!({ "folder": self.folder }));
         }
         let digest = Sha256::digest(meaning.to_string().as_bytes());
-        let short: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
+        let short = digest
+            .iter()
+            .take(6)
+            .fold(String::with_capacity(12), |mut out, b| {
+                let _ = write!(out, "{b:02x}");
+                out
+            });
         format!("{}:{short}", self.id)
     }
 

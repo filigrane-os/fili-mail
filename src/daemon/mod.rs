@@ -27,7 +27,6 @@ const RECENT: usize = 8;
 /// One daemon per session: a second one (niri restarted, a manual run) exits quietly.
 /// The lock lives as long as the returned file is open.
 fn single_instance() -> Option<std::fs::File> {
-    use std::os::fd::AsRawFd;
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from)?;
     let file = std::fs::OpenOptions::new()
         .create(true)
@@ -35,9 +34,7 @@ fn single_instance() -> Option<std::fs::File> {
         .truncate(false)
         .open(runtime.join("fili-mail-daemon.lock"))
         .ok()?;
-    // SAFETY: flock on a descriptor this function owns.
-    let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-    locked.then_some(file)
+    file.try_lock().is_ok().then_some(file)
 }
 
 pub fn run() -> i32 {
@@ -110,7 +107,7 @@ async fn sync_watches(
                 watched.insert(id.clone(), email.clone());
             }
             Err(error) => {
-                log::warn!("cannot watch a {} account", provider_of(&id));
+                log::warn!("cannot watch a {} account", provider_of(id));
                 log::debug!("cannot watch {id}: {error}");
             }
         }
@@ -165,9 +162,9 @@ async fn serve() {
     let mut detector = Detector::default();
     let mut recent: VecDeque<(String, String)> = VecDeque::new();
     let mut tick = tokio::time::interval(REGISTRY_POLL);
-    let mut stop = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-        Ok(signal) => signal,
-        Err(_) => return,
+    let Ok(mut stop) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    else {
+        return;
     };
     loop {
         tokio::select! {

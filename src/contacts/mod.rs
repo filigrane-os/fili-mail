@@ -102,7 +102,7 @@ fn vcard(book: &mut Book, text: &str) {
             "EMAIL" => emails.push(value.trim()),
             "END" if value == "VCARD" => {
                 for email in emails.drain(..) {
-                    collect(book, name, email)
+                    collect(book, name, email);
                 }
             }
             _ => (),
@@ -142,7 +142,7 @@ fn cache(book: &mut Book, dir: &Path) {
                 let mut people = vec![&row["from"], &row["replyTo"]];
                 for field in ["to", "cc"] {
                     if let Some(items) = row[field].as_array().filter(|a| a.len() <= 5) {
-                        people.extend(items)
+                        people.extend(items);
                     }
                 }
                 for person in people {
@@ -165,7 +165,7 @@ fn cache(book: &mut Book, dir: &Path) {
                                 name
                             },
                             email,
-                        )
+                        );
                     }
                 }
             }
@@ -189,9 +189,9 @@ fn thunderbird(book: &mut Book, root: &Path) {
                 section = line.to_lowercase().starts_with("[profile");
                 relative = true;
             } else if let Some(v) = line.strip_prefix("Path=") {
-                path = Some(v.to_string())
+                path = Some(v.to_string());
             } else if line == "IsRelative=0" {
-                relative = false
+                relative = false;
             }
         }
     }
@@ -224,7 +224,7 @@ fn thunderbird(book: &mut Book, root: &Path) {
             };
             for (name, email, second) in rows.flatten() {
                 collect(book, &name, &email);
-                collect(book, &name, &second)
+                collect(book, &name, &second);
             }
         }
     }
@@ -250,7 +250,7 @@ pub fn remember(messages: &Value) {
         let mut people = vec![&row["from"], &row["replyTo"]];
         for field in ["to", "cc"] {
             if let Some(items) = row[field].as_array().filter(|a| a.len() <= 20) {
-                people.extend(items)
+                people.extend(items);
             }
         }
         for person in people {
@@ -315,21 +315,21 @@ pub fn suggest_local() -> Result<Value, &'static str> {
 fn discover(home: &Path, config: &Path, cached: &Path) -> Value {
     let mut book = Book::new();
     for name in [".thunderbird", ".betterbird"] {
-        thunderbird(&mut book, &home.join(name))
+        thunderbird(&mut book, &home.join(name));
     }
     cache(&mut book, &cached.join("fili-mail"));
     if let Some(raw) =
         read(&remembered_file(cached)).and_then(|s| serde_json::from_str::<Value>(&s).ok())
     {
-        json_book(&mut book, &raw)
+        json_book(&mut book, &raw);
     }
     if let Some(raw) = read(&config.join("fili-mail/contacts.json"))
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
     {
-        json_book(&mut book, &raw)
+        json_book(&mut book, &raw);
     }
     if let Some(text) = read(&config.join("fili-mail/contacts.vcf")) {
-        vcard(&mut book, &text)
+        vcard(&mut book, &text);
     }
     sorted(book)
 }

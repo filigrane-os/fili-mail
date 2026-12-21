@@ -13,6 +13,7 @@ mod keychain;
 #[cfg(target_os = "linux")]
 mod secret_service;
 #[cfg(target_os = "windows")]
+#[allow(unsafe_code)] // the Windows credential manager: Win32 calls
 mod windows;
 #[cfg(target_os = "macos")]
 use keychain as platform;
@@ -34,7 +35,7 @@ pub enum CredentialKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CredentialKey {
     pub provider: String,
-    /// Stable mailbox id, or the stable CalDAV source id for CalendarPassword.
+    /// Stable mailbox id, or the stable `CalDAV` source id for `CalendarPassword`.
     pub account_id: String,
     pub kind: CredentialKind,
 }
@@ -112,14 +113,13 @@ impl CredentialStore for NativeStore {
 #[cfg(feature = "integration-test-credentials")]
 fn fixture_secret() -> Option<Result<Secret, Error>> {
     let path = std::env::var_os("OMAMAIL_INTEGRATION_CREDENTIAL_FILE")?;
-    if let Some(trace) = std::env::var_os("OMAMAIL_INTEGRATION_CREDENTIAL_TRACE") {
-        if std::fs::write(trace, b"get\n").is_err() {
-            return Some(Err(Error::Unavailable));
-        }
+    if let Some(trace) = std::env::var_os("OMAMAIL_INTEGRATION_CREDENTIAL_TRACE")
+        && std::fs::write(trace, b"get\n").is_err()
+    {
+        return Some(Err(Error::Unavailable));
     }
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(_) => return Some(Err(Error::Unavailable)),
+    let Ok(bytes) = std::fs::read(path) else {
+        return Some(Err(Error::Unavailable));
     };
     Some(match bytes.as_slice() {
         b"missing\n" => Err(Error::Missing),

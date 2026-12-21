@@ -241,7 +241,7 @@ pub(crate) async fn mutate_plan(
         match &reply {
             Err(e) => log::warn!("{method} failed: {e}"),
             Ok(v) if v["error"].is_string() => {
-                log::warn!("{method} stopped: {}", v["error"].as_str().unwrap_or(""))
+                log::warn!("{method} stopped: {}", v["error"].as_str().unwrap_or(""));
             }
             _ => {}
         }
@@ -419,7 +419,8 @@ impl Session {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|_| "worker_failed")?
-            .as_millis() as u64;
+            .as_millis();
+        let stamp = u64::try_from(stamp).unwrap_or(u64::MAX);
         let raw = tokio::task::spawn_blocking(move || {
             crate::mail::send::prepare_as(&request, &aliases, true)?.draft_raw(&key, stamp)
         })
@@ -896,7 +897,7 @@ mod tests {
                     assert_eq!(addresses.len(), 1);
                     match &addresses[0] {
                         mailparse::MailAddr::Single(address) => assert_eq!(address.addr, from),
-                        _ => panic!("sender name created a group"),
+                        mailparse::MailAddr::Group(_) => panic!("sender name created a group"),
                     }
                     assert_eq!(parsed.get_body().unwrap(), "Line one\nLine two\n");
                 }
@@ -988,7 +989,7 @@ mod tests {
             "test-reader-key",
             0,
             json!({"allowRemoteImages":false,"withReader":true}),
-            &Default::default(),
+            &Arc::default(),
             None,
         )
         .unwrap();
@@ -1074,7 +1075,7 @@ mod tests {
             "test-reader-key",
             0,
             json!({"allowRemoteImages":false,"withReader":true}),
-            &Default::default(),
+            &Arc::default(),
             None,
         )
         .unwrap();
@@ -1124,7 +1125,7 @@ mod tests {
             "test-reader-key",
             0,
             json!({"allowRemoteImages":false,"withReader":true}),
-            &Default::default(),
+            &Arc::default(),
             None,
         )
         .unwrap();
@@ -1153,8 +1154,7 @@ mod tests {
         1 + node
             .get("children")
             .and_then(Value::as_array)
-            .map(|children| children.iter().map(document_node_count).sum())
-            .unwrap_or(0)
+            .map_or(0, |children| children.iter().map(document_node_count).sum())
     }
 
     #[tokio::test]
@@ -1210,6 +1210,8 @@ mod tests {
     }
 
     #[tokio::test]
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     async fn jmap_adapter_keeps_thread_state_from_nonrepresentative_members() {
         let mut peer = Command::new("python3")
             .arg(concat!(

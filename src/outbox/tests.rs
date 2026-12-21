@@ -27,7 +27,10 @@ async fn owner_submission_ack_loss_replays_one_durable_id_without_another_delive
     let bytes = json!({"method":"outbox.enqueue","params":params})
         .to_string()
         .into_bytes();
-    socket.write_u32(bytes.len() as u32).await.unwrap();
+    socket
+        .write_u32(u32::try_from(bytes.len()).unwrap())
+        .await
+        .unwrap();
     socket.write_all(&bytes).await.unwrap();
     // Never consume the acknowledgement. Keep the peer alive until accept has
     // authenticated it: Darwin cannot recover peer credentials after both ends
@@ -186,6 +189,7 @@ async fn one_shot_wait_does_not_claim_a_terminal_state_when_final_persistence_fa
 #[tokio::test]
 async fn mail_send_preview_is_write_free_and_execute_keeps_one_durable_job() {
     use crate::mail::{Account, Provider, SendRequest};
+    use base64::Engine;
     struct Identities;
     impl crate::mail::send::IdentityLookup for Identities {
         fn identities<'a>(
@@ -270,7 +274,6 @@ async fn mail_send_preview_is_write_free_and_execute_keeps_one_durable_job() {
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0]["accountId"], "a@example.org");
     assert_eq!(jobs[0]["provider"], "gmail");
-    use base64::Engine;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(jobs[0]["payload"]["raw"].as_str().unwrap())
         .unwrap();
@@ -290,15 +293,17 @@ impl ForkedDescriptors {
         use std::os::fd::AsRawFd;
         let (mut parent, child) = std::os::unix::net::UnixStream::pair().unwrap();
         let child_fd = child.as_raw_fd();
+        // SAFETY: the test process forks to check what a child inherits; the child only makes async-signal-safe calls, then `_exit`
         let pid = unsafe { libc::fork() };
         assert!(pid >= 0);
         if pid == 0 {
             // Between fork and exec only async-signal-safe syscalls are allowed.
             // Keep all inherited descriptors open until the parent ends the test.
             let mut byte = 1u8;
+            // SAFETY: in the forked child: async-signal-safe calls on a descriptor it inherited, with a one-byte buffer of this frame, then `_exit`
             unsafe {
-                libc::write(child_fd, (&byte as *const u8).cast(), 1);
-                libc::read(child_fd, (&mut byte as *mut u8).cast(), 1);
+                libc::write(child_fd, (&raw const byte).cast(), 1);
+                libc::read(child_fd, (&raw mut byte).cast(), 1);
                 libc::_exit(0);
             }
         }
@@ -312,6 +317,7 @@ impl Drop for ForkedDescriptors {
     fn drop(&mut self) {
         use std::io::Write;
         let _ = self.1.write_all(&[1]);
+        // SAFETY: reaps the child forked above; a null status pointer is allowed
         unsafe {
             libc::waitpid(self.0, std::ptr::null_mut(), 0);
         }
@@ -330,20 +336,23 @@ fn forked_child_drop_cannot_unlock_its_parent_lease() {
     let lease = storage::lease(&dir.0).unwrap();
     let (mut parent, child) = std::os::unix::net::UnixStream::pair().unwrap();
     let child_fd = child.as_raw_fd();
+    // SAFETY: the test process forks to check what a child inherits; the child only makes async-signal-safe calls, then `_exit`
     let pid = unsafe { libc::fork() };
     assert!(pid >= 0);
     if pid == 0 {
         // Lease/File destruction uses only getpid/flock/close, not allocation.
         drop(lease);
         let byte = 1u8;
+        // SAFETY: in the forked child: async-signal-safe calls on a descriptor it inherited, with a one-byte buffer of this frame, then `_exit`
         unsafe {
-            libc::write(child_fd, (&byte as *const u8).cast(), 1);
+            libc::write(child_fd, (&raw const byte).cast(), 1);
             libc::_exit(0);
         }
     }
     drop(child);
     let mut ready = [0];
     parent.read_exact(&mut ready).unwrap();
+    // SAFETY: reaps the child forked above; a null status pointer is allowed
     unsafe {
         libc::waitpid(pid, std::ptr::null_mut(), 0);
     }
@@ -367,12 +376,13 @@ fn forked_child_descriptor_cannot_extend_the_last_owner_lease() {
     let writer = lease.clone();
     let fd = lease.as_raw_fd();
     assert_ne!(
+        // SAFETY: integer arguments only (a closed descriptor gives -1)
         unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC,
         0
     );
-    let _child = ForkedDescriptors::new();
+    let forked = ForkedDescriptors::new();
     #[cfg(target_os = "linux")]
-    let inherited = format!("/proc/{}/fd/{fd}", _child.0);
+    let inherited = format!("/proc/{}/fd/{fd}", forked.0);
     #[cfg(target_os = "linux")]
     let lock_path = dir.0.join("fili-mail/outbox.lock");
     #[cfg(target_os = "linux")]
@@ -384,6 +394,7 @@ fn forked_child_descriptor_cannot_extend_the_last_owner_lease() {
     );
     drop(writer);
     assert_eq!(
+        // SAFETY: integer arguments only (a closed descriptor gives -1)
         unsafe { libc::fcntl(fd, libc::F_GETFD) },
         -1,
         "parent closed its final descriptor"
@@ -485,6 +496,8 @@ impl Temp {
             SERIAL.fetch_add(1, Ordering::Relaxed)
         )))
     }
+    // test helper: owned arguments keep the call sites short
+    #[allow(clippy::needless_pass_by_value)]
     fn create(base: PathBuf) -> Self {
         #[cfg(unix)]
         use std::os::unix::fs::DirBuilderExt;
@@ -499,7 +512,7 @@ impl Temp {
             builder.mode(0o700);
             match builder.create(&path) {
                 Ok(()) => return Self(path),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => panic!("could not create private test directory: {error}"),
             }
         }
@@ -790,6 +803,7 @@ async fn rust_timer_delivers_without_any_ui_flush_or_poll_command() {
 async fn shutdown_marks_wire_inflight_unknown_and_refuses_new_sends() {
     #[cfg(target_os = "linux")]
     use std::os::fd::AsRawFd;
+    use std::os::unix::fs::PermissionsExt;
     if crate::mail::tests::isolated() {
         return;
     }
@@ -817,9 +831,9 @@ async fn shutdown_marks_wire_inflight_unknown_and_refuses_new_sends() {
         .as_ref()
         .unwrap()
         .as_raw_fd();
-    let _child = ForkedDescriptors::new();
+    let forked = ForkedDescriptors::new();
     #[cfg(target_os = "linux")]
-    let inherited = format!("/proc/{}/fd/{lease_fd}", _child.0);
+    let inherited = format!("/proc/{}/fd/{lease_fd}", forked.0);
     #[cfg(target_os = "linux")]
     let lock_path = dir.0.join("fili-mail/outbox.lock");
     #[cfg(target_os = "linux")]
@@ -847,7 +861,6 @@ async fn shutdown_marks_wire_inflight_unknown_and_refuses_new_sends() {
         state(&restarted, "inflight", "a@example.org").await,
         "unknown"
     );
-    use std::os::unix::fs::PermissionsExt;
     assert_eq!(
         std::fs::metadata(dir.0.join("fili-mail/outbox.json"))
             .unwrap()

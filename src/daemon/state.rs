@@ -1,5 +1,6 @@
 //! `unread.json`: the counter the fili-bar module reads, replaced atomically on every change.
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 use std::{collections::HashMap, fs, path::PathBuf};
 
 fn path() -> Option<PathBuf> {
@@ -43,8 +44,7 @@ pub fn kept_unread(account: &str, newer_than_ms: u64, max_age_ms: u64) -> Option
     let state: Value = serde_json::from_slice(&body).ok()?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
     kept_unread_in(&state, account, now, newer_than_ms, max_age_ms)
 }
 
@@ -85,14 +85,16 @@ fn alerts(total: u64, recent: &[(String, String)]) {
 }
 
 fn alerts_in(dir: &std::path::Path, total: u64, recent: &[(String, String)]) {
-    if fs::create_dir_all(&dir).is_err() {
+    if fs::create_dir_all(dir).is_err() {
         return;
     }
     let clean = |text: &str| text.replace(['\t', '\n', '\r'], " ");
-    let lines: String = recent
+    let lines = recent
         .iter()
-        .map(|(from, subject)| format!("{}\t{}\n", clean(from), clean(subject)))
-        .collect();
+        .fold(String::new(), |mut out, (from, subject)| {
+            let _ = writeln!(out, "{}\t{}", clean(from), clean(subject));
+            out
+        });
     for (name, body) in [("mail", lines), ("mail.count", format!("{total}\n"))] {
         let target = dir.join(name);
         let temporary = dir.join(format!(".{name}.tmp"));
@@ -110,8 +112,7 @@ pub fn write(
     let Some(path) = path() else { return };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_secs());
     let state = render(watched, counts, now);
     alerts(state["total"].as_u64().unwrap_or(0), recent);
     let body = state.to_string();

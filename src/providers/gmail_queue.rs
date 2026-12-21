@@ -5,6 +5,8 @@
 //! and backed off; the outcome is announced as a `gmail.settled` notification
 //! and to any caller awaiting the ticket. Nothing here survives the process:
 //! an unsent entry is recoverable by the user, a lost one is not pretended.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use futures_util::future::BoxFuture;
 use std::collections::VecDeque;
@@ -103,7 +105,11 @@ impl Queue {
             job: Arc::new(job),
             waiter: Some(waiter),
         });
-        if queue.drainer.as_ref().is_none_or(|task| task.is_finished()) {
+        if queue
+            .drainer
+            .as_ref()
+            .is_none_or(tokio::task::JoinHandle::is_finished)
+        {
             let inner = Arc::clone(&self.inner);
             let account = account.to_owned();
             #[cfg(test)]
@@ -114,7 +120,7 @@ impl Queue {
                     return gmail_http::with_test_transport(client, origin, drain(inner, account))
                         .await;
                 }
-                drain(inner, account).await
+                drain(inner, account).await;
             }));
         }
         Ok((ticket, receiver))
@@ -180,12 +186,11 @@ async fn drain(inner: Arc<Inner>, account: String) {
             let Some(queue) = accounts.get_mut(&account) else {
                 return;
             };
-            match queue.pending.pop_front() {
-                Some(entry) => entry,
-                None => {
-                    queue.drainer = None;
-                    return;
-                }
+            if let Some(entry) = queue.pending.pop_front() {
+                entry
+            } else {
+                queue.drainer = None;
+                return;
             }
         };
         let outcome = send(&inner, &account, &entry).await;

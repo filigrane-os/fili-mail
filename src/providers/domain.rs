@@ -37,8 +37,7 @@ fn imap_search(text: &str) -> String {
             let value = term
                 .get(2)
                 .or_else(|| term.get(3))
-                .map(|v| v.as_str())
-                .unwrap_or("")
+                .map_or("", |v| v.as_str())
                 .replace('*', "");
             if value.is_empty() {
                 words.push(term[0].to_owned());
@@ -75,8 +74,7 @@ pub fn imap_header_search(text: &str) -> String {
             let value = term
                 .get(2)
                 .or_else(|| term.get(3))
-                .map(|v| v.as_str())
-                .unwrap_or("")
+                .map_or("", |v| v.as_str())
                 .replace('*', "");
             if !value.is_empty() {
                 parts.push(format!(
@@ -137,7 +135,7 @@ pub fn resolve(p: &Value) -> Result<Value, &'static str> {
     if ["value", "search", "defaultQuery"].iter().any(|key| {
         p[*key]
             .as_str()
-            .is_some_and(|v| v.len() > 32768 || v.chars().any(|c| c.is_control()))
+            .is_some_and(|v| v.len() > 32768 || v.chars().any(char::is_control))
     }) {
         return Err("invalid_params");
     }

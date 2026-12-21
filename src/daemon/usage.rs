@@ -5,7 +5,7 @@ use std::time::Duration;
 
 /// Leave the start of the session to new mail
 const FIRST_AFTER: Duration = Duration::from_secs(60);
-const EVERY: Duration = Duration::from_secs(6 * 3600);
+const EVERY: Duration = Duration::from_hours(6);
 /// Pages of 100 messages
 const PAGES: usize = 2;
 
@@ -33,7 +33,10 @@ async fn sent(session: &Session, account: &str) -> Result<Vec<Value>, &'static s
         let params = json!({"account":account,"mailbox":"sent","limit":100,"pageToken":token});
         let page = session.dispatch("mail.list", &params).await?;
         messages.extend(page["messages"].as_array().into_iter().flatten().cloned());
-        token = page["nextPageToken"].as_str().unwrap_or("").to_owned();
+        page["nextPageToken"]
+            .as_str()
+            .unwrap_or("")
+            .clone_into(&mut token);
         if token.is_empty() {
             break;
         }

@@ -1,4 +1,5 @@
 use super::*;
+use std::fmt::Write as _;
 #[test]
 fn octet_literals_do_not_create_responses_or_fetch_fields() {
     let raw = b"Subject: test\r\n\r\n* 8 FETCH (UID 999)\r\n\xc3\xa9";
@@ -166,11 +167,14 @@ async fn date_scan_fits_a_server_capping_each_argument_at_4096_bytes() {
                 };
                 let dated = fields.contains("INTERNALDATE");
                 for uid in inbox.iter().copied().filter(|uid| wanted(*uid)) {
-                    response.push_str(&if dated {
-                        format!("* {uid} FETCH (UID {uid} INTERNALDATE \"21-Sep-2026 12:00:00 +0000\")\r\n")
+                    let _ = if dated {
+                        write!(
+                            response,
+                            "* {uid} FETCH (UID {uid} INTERNALDATE \"21-Sep-2026 12:00:00 +0000\")\r\n"
+                        )
                     } else {
-                        format!("* {uid} FETCH (UID {uid})\r\n")
-                    });
+                        write!(response, "* {uid} FETCH (UID {uid})\r\n")
+                    };
                 }
                 response.push_str("O1 OK fetched\r\n");
             } else {
@@ -225,11 +229,14 @@ async fn multi_window_dates_settle_before_paging_and_ignore_unsolicited_flags() 
                         2 => 22,
                         _ => 21,
                     };
-                    response.push_str(&if dated {
-                        format!("* {uid} FETCH (UID {uid} INTERNALDATE \"{day}-Sep-2026 12:00:00 +0000\")\r\n")
+                    let _ = if dated {
+                        write!(
+                            response,
+                            "* {uid} FETCH (UID {uid} INTERNALDATE \"{day}-Sep-2026 12:00:00 +0000\")\r\n"
+                        )
                     } else {
-                        format!("* {uid} FETCH (UID {uid})\r\n")
-                    });
+                        write!(response, "* {uid} FETCH (UID {uid})\r\n")
+                    };
                 }
                 // Both within and outside the current batch: neither may erase
                 // UID 1's date or add a post-snapshot arrival to the page.
@@ -246,7 +253,7 @@ async fn multi_window_dates_settle_before_paging_and_ignore_unsolicited_flags() 
                 let last: u32 = last.parse().unwrap();
                 response.push_str("* SEARCH");
                 for uid in first..=last.min(4100) {
-                    response.push_str(&format!(" {uid}"));
+                    let _ = write!(response, " {uid}");
                 }
                 response.push_str("\r\nO1 OK searched\r\n");
                 searches += 1;
@@ -370,11 +377,14 @@ async fn a_slow_server_that_answers_every_command_still_pages() {
                     (first.parse().unwrap()..=last.parse().unwrap()).collect()
                 };
                 for uid in &ids {
-                    response.push_str(&if dated {
-                        format!("* {uid} FETCH (UID {uid} INTERNALDATE \"21-Sep-2026 12:00:00 +0000\")\r\n")
+                    let _ = if dated {
+                        write!(
+                            response,
+                            "* {uid} FETCH (UID {uid} INTERNALDATE \"21-Sep-2026 12:00:00 +0000\")\r\n"
+                        )
                     } else {
-                        format!("* {uid} FETCH (UID {uid})\r\n")
-                    });
+                        write!(response, "* {uid} FETCH (UID {uid})\r\n")
+                    };
                 }
                 response.push_str("O1 OK fetched\r\n");
                 // The snapshot, then one date window per 4 096 UIDs.

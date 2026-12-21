@@ -1,6 +1,8 @@
 //! Reuse the search order, but verify the small page before returning its IDs.
 //! Expunged candidates do not become ghost rows, and UIDVALIDITY is checked
 //! even on a cache hit. Four folders per call keeps page assembly resumable.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 
 impl Snapshot {

@@ -29,7 +29,7 @@ fn write_private(path: &Path, text: &str) -> Result<(), &'static str> {
         .mode(0o600)
         .open(&temporary)
         .and_then(|mut f| f.write_all(text.as_bytes()))
-        .and_then(|_| std::fs::rename(&temporary, path));
+        .and_then(|()| std::fs::rename(&temporary, path));
     written.map_err(|_| "filter_write_failed")
 }
 
@@ -86,8 +86,12 @@ async fn check_folders(
             if !matches!(account.provider.as_str(), "imap" | "outlook") {
                 return Err("filter_unsupported");
             }
-            if run::find_folder(&run::folders(session, account).await?, &filter.folder, false)
-                .is_none()
+            if run::find_folder(
+                &run::folders(session, account).await?,
+                &filter.folder,
+                false,
+            )
+            .is_none()
             {
                 return Err("filter_folder_unknown");
             }

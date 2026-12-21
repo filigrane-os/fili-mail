@@ -300,7 +300,7 @@ mod tests {
             ..inbox.clone()
         };
         let mut tracks = Tracks::new();
-        observe(&mut tracks, &[inbox.clone()], DAY);
+        observe(&mut tracks, std::slice::from_ref(&inbox), DAY);
         assert!(plan(&filters, "a", &[inbox], &tracks, DAY).is_empty());
         assert_eq!(plan(&filters, "a", &[filed], &tracks, DAY).len(), 1);
     }

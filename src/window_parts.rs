@@ -15,16 +15,15 @@ fn setting(text: &str, key: &str) -> Option<bool> {
         let line = line.split('#').next().unwrap_or("").trim();
         if let Some(name) = line.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
             in_window = name.trim() == "window";
-        } else if in_window {
-            if let Some((k, v)) = line.split_once('=') {
-                if k.trim() == key {
-                    return match v.trim().trim_matches('"').trim() {
-                        "true" => Some(true),
-                        "false" => Some(false),
-                        _ => None,
-                    };
-                }
-            }
+        } else if in_window
+            && let Some((k, v)) = line.split_once('=')
+            && k.trim() == key
+        {
+            return match v.trim().trim_matches('"').trim() {
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => None,
+            };
         }
     }
     None
@@ -67,7 +66,7 @@ impl Compose {
     pub fn is_empty(&self) -> bool {
         self.mailto.is_none() && self.files.is_empty()
     }
-    /// The form the window reads (ctl verb `compose`, $FILI_MAILTO at start): `compose:{"mailto":…,"files":[…]}`
+    /// The form the window reads (ctl verb `compose`, $`FILI_MAILTO` at start): `compose:{"mailto":…,"files":[…]}`
     pub fn to_command(&self) -> String {
         let files: Vec<String> = self
             .files
@@ -94,10 +93,9 @@ pub fn window_args(args: &[String], cwd: &std::path::Path) -> Option<Compose> {
             c.mailto = Some(a.clone());
         } else if a == "--attach" {
             c.files.push(cwd.join(it.next()?));
-        } else if let Some(f) = a.strip_prefix("--attach=") {
-            c.files.push(cwd.join(f));
         } else {
-            return None;
+            let f = a.strip_prefix("--attach=")?;
+            c.files.push(cwd.join(f));
         }
     }
     Some(c)
@@ -129,12 +127,11 @@ fn incidents_setting(text: &str) -> bool {
         let line = line.split('#').next().unwrap_or("").trim();
         if let Some(name) = line.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
             in_debug = name.trim() == "debug";
-        } else if in_debug {
-            if let Some((k, v)) = line.split_once('=') {
-                if k.trim() == "incidents" {
-                    return v.trim().trim_matches('"').trim() != "off";
-                }
-            }
+        } else if in_debug
+            && let Some((k, v)) = line.split_once('=')
+            && k.trim() == "incidents"
+        {
+            return v.trim().trim_matches('"').trim() != "off";
         }
     }
     true
@@ -240,7 +237,11 @@ mod tests {
 
     #[test]
     fn attach_arguments_make_a_new_message() {
-        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let a = |v: &[&str]| {
+            v.iter()
+                .map(std::string::ToString::to_string)
+                .collect::<Vec<_>>()
+        };
         let cwd = std::path::Path::new("/home/ana");
         assert_eq!(window_args(&a(&[]), cwd), Some(Compose::default()));
         let c = window_args(

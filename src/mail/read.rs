@@ -107,26 +107,13 @@ fn shown_attrs(name: &str, attrs: Option<&Value>) -> Vec<Value> {
                 | "colspan" | "rowspan" | "dir" | "face" | "size" => value.len() <= 1024,
                 _ => false,
             };
-            (allowed && !value.chars().any(|c| c.is_control()))
+            (allowed && !value.chars().any(char::is_control))
                 .then(|| json!({"name":key,"value":value}))
         })
         .collect()
 }
 
 fn safe_render(value: &Value) -> Result<(Value, Vec<Value>), &'static str> {
-    let render = value.as_object().ok_or("mail_read_invalid_reader")?;
-    if render.contains_key("html")
-        || render
-            .get("reader")
-            .and_then(Value::as_object)
-            .is_some_and(|reader| reader.contains_key("html"))
-    {
-        return Err("mail_read_unsafe_reader");
-    }
-    let document = render
-        .get("document")
-        .filter(|document| document.is_object())
-        .ok_or("mail_read_invalid_reader")?;
     fn document_node(
         value: &Value,
         depth: usize,
@@ -184,6 +171,19 @@ fn safe_render(value: &Value) -> Result<(Value, Vec<Value>), &'static str> {
             "children":children,
         }))
     }
+    let render = value.as_object().ok_or("mail_read_invalid_reader")?;
+    if render.contains_key("html")
+        || render
+            .get("reader")
+            .and_then(Value::as_object)
+            .is_some_and(|reader| reader.contains_key("html"))
+    {
+        return Err("mail_read_unsafe_reader");
+    }
+    let document = render
+        .get("document")
+        .filter(|document| document.is_object())
+        .ok_or("mail_read_invalid_reader")?;
     let mut nodes_left = MAX_NODES;
     let mut links = Vec::new();
     let document = document_node(document, 0, &mut nodes_left, &mut links)?;
@@ -201,7 +201,10 @@ fn safe_render(value: &Value) -> Result<(Value, Vec<Value>), &'static str> {
     ))
 }
 
-fn safe_message(request: &ReadRequest, value: Value) -> Result<(Value, Vec<String>), &'static str> {
+fn safe_message(
+    request: &ReadRequest,
+    value: &Value,
+) -> Result<(Value, Vec<String>), &'static str> {
     if value["id"] != request.id {
         return Err("mail_read_message_mismatch");
     }
@@ -334,7 +337,7 @@ pub(crate) async fn read_with(
             }),
         )
         .await?;
-    let (message, members) = safe_message(&request, opened)?;
+    let (message, members) = safe_message(&request, &opened)?;
     let conversation = conversation(&request, &message, members, adapter).await?;
     Ok(json!({
         "accountId":request.account.id,

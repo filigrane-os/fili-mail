@@ -24,8 +24,8 @@ fn main() {
                 ctl::focus_existing();
                 return;
             }
-            // SAFETY: nothing else runs yet (single thread, before Qt starts); the window reads it once at start
-            unsafe { std::env::set_var("FILI_MAILTO", link) };
+            // Nothing else runs yet (single thread, before Qt starts); the window reads it once at start
+            fili_mail::sys::set_env("FILI_MAILTO", Some(link.as_ref()));
             if ctl::focus_existing() {
                 return;
             }
@@ -51,8 +51,8 @@ fn main() {
                     ctl::focus_existing();
                     return;
                 }
-                // SAFETY: nothing else runs yet (single thread, before Qt starts); the window reads it once at start
-                unsafe { std::env::set_var("FILI_MAILTO", &command) };
+                // Nothing else runs yet (single thread, before Qt starts); the window reads it once at start
+                fili_mail::sys::set_env("FILI_MAILTO", Some(command.as_ref()));
             }
             if ctl::focus_existing() {
                 return;

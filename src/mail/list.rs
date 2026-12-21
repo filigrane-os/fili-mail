@@ -30,7 +30,7 @@ fn provider_mailbox(request: &ListRequest) -> Option<String> {
     )
 }
 
-fn complete_page(page: Value) -> Result<Value, &'static str> {
+fn complete_page(page: &Value) -> Result<Value, &'static str> {
     let ids = page["ids"].as_array().ok_or("mail_list_incomplete")?;
     let messages = page["messages"].as_array().ok_or("mail_list_incomplete")?;
     if ids.len() != messages.len()
@@ -62,7 +62,17 @@ pub(crate) async fn list_with(
     } else {
         String::new()
     };
-    let provider_query = if !header_query.is_empty() {
+    let provider_query = if header_query.is_empty() {
+        crate::providers::domain::resolve(&json!({
+            "operation":"query",
+            "provider":request.account.provider.id(),
+            "mailbox":provider_mailbox,
+            "search":typed,
+        }))?["value"]
+            .as_str()
+            .ok_or("mail_mailbox_unavailable")?
+            .to_owned()
+    } else {
         // Without a named folder the quick pass stays in the mailbox shown: scanning the whole account is what is slow
         match (
             request.folder.is_empty(),
@@ -77,16 +87,6 @@ pub(crate) async fn list_with(
             },
             _ => header_query,
         }
-    } else {
-        crate::providers::domain::resolve(&json!({
-            "operation":"query",
-            "provider":request.account.provider.id(),
-            "mailbox":provider_mailbox,
-            "search":typed,
-        }))?["value"]
-            .as_str()
-            .ok_or("mail_mailbox_unavailable")?
-            .to_owned()
     };
     // A named folder (IMAP): `folder:"NAME"`, then what was typed in the search box as IMAP criteria
     let provider_query = if request.folder.is_empty() {
@@ -108,7 +108,7 @@ pub(crate) async fn list_with(
             None => folder,
         }
     };
-    let page = complete_page(adapter.list(&request, provider_query).await?)?;
+    let page = complete_page(&adapter.list(&request, provider_query).await?)?;
     Ok(json!({
         "accountId":request.account.id,
         "mailbox":mailbox_name(request.mailbox),

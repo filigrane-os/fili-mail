@@ -44,6 +44,7 @@ pub(crate) fn open_dir(
             return Err("cache_unavailable");
         }
     }
+    // SAFETY: a valid directory descriptor and a NUL-terminated single-component name, both alive for the call
     let fd = unsafe {
         libc::openat(
             parent.as_raw_fd(),
@@ -57,11 +58,12 @@ pub(crate) fn open_dir(
         }
         return Err("cache_unsafe_path");
     }
+    // SAFETY: the kernel just returned `fd` (checked non-negative) and nothing else owns it
     let file = unsafe { File::from_raw_fd(fd) };
     validate_acl(&file, private)?;
     if private {
         let metadata = file.metadata().map_err(|_| "cache_unavailable")?;
-        if metadata.uid() != unsafe { libc::geteuid() } {
+        if metadata.uid() != crate::sys::euid() {
             return Err("cache_unsafe_path");
         }
         ensure_mode(&file, &metadata, 0o700)?;
@@ -76,6 +78,7 @@ fn open_dir_readonly(parent: &File, name: &std::ffi::OsStr, private: bool) -> Re
         | libc::O_NOFOLLOW
         | libc::O_CLOEXEC
         | if private { NO_ATIME } else { 0 };
+    // SAFETY: a valid directory descriptor and a NUL-terminated single-component name, both alive for the call
     let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), access) };
     if fd < 0 {
         if std::io::Error::last_os_error().kind() == std::io::ErrorKind::NotFound {
@@ -83,11 +86,12 @@ fn open_dir_readonly(parent: &File, name: &std::ffi::OsStr, private: bool) -> Re
         }
         return Err("cache_unsafe_path");
     }
+    // SAFETY: the kernel just returned `fd` (checked non-negative) and nothing else owns it
     let file = unsafe { File::from_raw_fd(fd) };
     validate_acl(&file, private)?;
     if private {
         let metadata = file.metadata().map_err(|_| "cache_unavailable")?;
-        if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o077 != 0 {
+        if metadata.uid() != crate::sys::euid() || metadata.mode() & 0o077 != 0 {
             return Err("cache_unsafe_path");
         }
     }
@@ -107,7 +111,7 @@ pub(crate) fn directories(root: &Path, suffix: &[&str], create: bool) -> Result<
                     return Ok(None);
                 };
                 let metadata = next.metadata().map_err(|_| "cache_unavailable")?;
-                let uid = unsafe { libc::geteuid() };
+                let uid = crate::sys::euid();
                 if (metadata.uid() != uid && metadata.uid() != 0)
                     || (metadata.mode() & 0o022 != 0
                         && !(metadata.uid() == 0 && metadata.mode() & 0o1000 != 0))
@@ -141,7 +145,7 @@ pub(crate) fn directories_readonly(root: &Path, suffix: &[&str]) -> Result<Optio
                     return Ok(None);
                 };
                 let metadata = next.metadata().map_err(|_| "cache_unavailable")?;
-                let uid = unsafe { libc::geteuid() };
+                let uid = crate::sys::euid();
                 if (metadata.uid() != uid && metadata.uid() != 0)
                     || (metadata.mode() & 0o022 != 0
                         && !(metadata.uid() == 0 && metadata.mode() & 0o1000 != 0))
@@ -169,6 +173,7 @@ fn regular_impl(dir: &File, name: &str, writable: bool) -> Result<Option<File>> 
     } else {
         libc::O_RDONLY
     };
+    // SAFETY: a valid directory descriptor and a NUL-terminated single-component name, both alive for the call
     let fd = unsafe {
         libc::openat(
             dir.as_raw_fd(),
@@ -182,13 +187,13 @@ fn regular_impl(dir: &File, name: &str, writable: bool) -> Result<Option<File>> 
         }
         return Err("cache_unsafe_path");
     }
+    // SAFETY: the kernel just returned `fd` (checked non-negative) and nothing else owns it
     let file = unsafe { File::from_raw_fd(fd) };
     let metadata = file.metadata().map_err(|_| "cache_unavailable")?;
     if metadata.nlink() == 0 {
         return Ok(None);
     }
-    if !metadata.is_file() || metadata.nlink() != 1 || metadata.uid() != unsafe { libc::geteuid() }
-    {
+    if !metadata.is_file() || metadata.nlink() != 1 || metadata.uid() != crate::sys::euid() {
         return Err("cache_unsafe_path");
     }
     validate_acl(&file, true)?;
@@ -211,6 +216,7 @@ fn ensure_mode(file: &File, metadata: &std::fs::Metadata, mode: u32) -> Result<(
 
 pub(crate) fn regular_readonly(dir: &File, name: &str) -> Result<Option<File>> {
     let name = cstr(name.as_ref())?;
+    // SAFETY: a valid directory descriptor and a NUL-terminated single-component name, both alive for the call
     let fd = unsafe {
         libc::openat(
             dir.as_raw_fd(),
@@ -224,11 +230,12 @@ pub(crate) fn regular_readonly(dir: &File, name: &str) -> Result<Option<File>> {
         }
         return Err("cache_unsafe_path");
     }
+    // SAFETY: the kernel just returned `fd` (checked non-negative) and nothing else owns it
     let file = unsafe { File::from_raw_fd(fd) };
     let metadata = file.metadata().map_err(|_| "cache_unavailable")?;
     if !metadata.is_file()
         || metadata.nlink() != 1
-        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.uid() != crate::sys::euid()
         || metadata.mode() & 0o077 != 0
     {
         return Err("cache_unsafe_path");
@@ -238,6 +245,7 @@ pub(crate) fn regular_readonly(dir: &File, name: &str) -> Result<Option<File>> {
 }
 
 pub(crate) fn names(dir: &File) -> Result<Vec<String>> {
+    // SAFETY: a valid directory descriptor and a NUL-terminated single-component name, both alive for the call
     let fd = unsafe {
         libc::openat(
             dir.as_raw_fd(),
@@ -248,8 +256,10 @@ pub(crate) fn names(dir: &File) -> Result<Vec<String>> {
     if fd < 0 {
         return Err("cache_unavailable");
     }
+    // SAFETY: `fd` is an open directory; on success the stream owns it, closed by closedir below
     let stream = unsafe { libc::fdopendir(fd) };
     if stream.is_null() {
+        // SAFETY: fdopendir failed, so `fd` is still ours to close, once
         unsafe {
             libc::close(fd);
         }
@@ -258,16 +268,20 @@ pub(crate) fn names(dir: &File) -> Result<Vec<String>> {
     let result = (|| {
         let mut out = Vec::new();
         loop {
+            // SAFETY: errno is this thread's int, and libc gives a valid pointer to it
             unsafe {
                 *errno_location() = 0;
             }
+            // SAFETY: errno is this thread's int, and libc gives a valid pointer to it
             let entry = unsafe { libc::readdir(stream) };
             if entry.is_null() {
+                // SAFETY: errno is this thread's int, and libc gives a valid pointer to it
                 if unsafe { *errno_location() } != 0 {
                     return Err("cache_unavailable");
                 }
                 break;
             }
+            // SAFETY: readdir returned a non-null entry, valid until the next readdir, and d_name is NUL-terminated
             let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }
                 .to_str()
                 .map_err(|_| "cache_unsafe_path")?;
@@ -281,6 +295,7 @@ pub(crate) fn names(dir: &File) -> Result<Vec<String>> {
         }
         Ok(out)
     })();
+    // SAFETY: closes the stream opened above, once
     unsafe {
         libc::closedir(stream);
     }
@@ -289,6 +304,7 @@ pub(crate) fn names(dir: &File) -> Result<Vec<String>> {
 
 #[cfg(target_os = "linux")]
 fn errno_location() -> *mut libc::c_int {
+    // SAFETY: returns the pointer to this thread's errno; no precondition
     unsafe { libc::__errno_location() }
 }
 #[cfg(target_os = "macos")]
@@ -299,10 +315,7 @@ fn errno_location() -> *mut libc::c_int {
 pub(crate) fn validate_owned_root(dir: &File) -> Result<()> {
     validate_acl(dir, true)?;
     let metadata = dir.metadata().map_err(|_| "cache_unavailable")?;
-    if !metadata.is_dir()
-        || metadata.uid() != unsafe { libc::geteuid() }
-        || metadata.mode() & 0o077 != 0
-    {
+    if !metadata.is_dir() || metadata.uid() != crate::sys::euid() || metadata.mode() & 0o077 != 0 {
         return Err("cache_unsafe_path");
     }
     Ok(())
@@ -319,6 +332,7 @@ pub(crate) fn remove_owned(dir: &File, name: &str) -> Result<()> {
         return Ok(());
     }
     let name = cstr(name.as_ref())?;
+    // SAFETY: a valid directory descriptor and a NUL-terminated name that outlive the call
     if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
         return Err("cache_unavailable");
     }
@@ -339,6 +353,7 @@ pub(crate) fn atomic_replace(dir: &File, name: &str, bytes: &[u8]) -> Result<()>
         )
         .as_ref(),
     )?;
+    // SAFETY: a valid directory descriptor and a NUL-terminated single-component name, both alive for the call
     let fd = unsafe {
         libc::openat(
             dir.as_raw_fd(),
@@ -350,12 +365,14 @@ pub(crate) fn atomic_replace(dir: &File, name: &str, bytes: &[u8]) -> Result<()>
     if fd < 0 {
         return Err("cache_unavailable");
     }
+    // SAFETY: the kernel just returned `fd` (checked non-negative) and nothing else owns it
     let mut file = unsafe { File::from_raw_fd(fd) };
     let result = (|| {
         file.write_all(bytes)
-            .and_then(|_| file.sync_all())
+            .and_then(|()| file.sync_all())
             .map_err(|_| "cache_unavailable")?;
         regular(dir, name, false)?;
+        // SAFETY: valid directory descriptors and NUL-terminated names that outlive the call
         if unsafe {
             libc::renameat(
                 dir.as_raw_fd(),
@@ -370,6 +387,7 @@ pub(crate) fn atomic_replace(dir: &File, name: &str, bytes: &[u8]) -> Result<()>
         dir.sync_all().map_err(|_| "cache_unavailable")
     })();
     if result.is_err() {
+        // SAFETY: a valid directory descriptor and a NUL-terminated name that outlive the call
         unsafe {
             libc::unlinkat(dir.as_raw_fd(), temporary.as_ptr(), 0);
         }
@@ -403,6 +421,7 @@ impl Drop for ExclusiveLock {
     fn drop(&mut self) {
         // Forked pre-exec children must neither retain nor unlock the owner's lease.
         if std::process::id() == self.owner {
+            // SAFETY: integer arguments on the descriptor this lock owns
             unsafe {
                 libc::flock(self.as_raw_fd(), libc::LOCK_UN);
             }
@@ -418,6 +437,7 @@ pub(crate) fn open_lock(dir: &File, name: &str) -> Result<File> {
     // callers race the first creation. Use exclusive creation followed by a
     // non-creating open of the winner; both remain relative to the pinned dir.
     // https://github.com/golang/go/issues/81246
+    // SAFETY: a valid directory descriptor and a NUL-terminated single-component name, both alive for the call
     let mut fd = unsafe {
         libc::openat(
             dir.as_raw_fd(),
@@ -427,18 +447,16 @@ pub(crate) fn open_lock(dir: &File, name: &str) -> Result<File> {
         )
     };
     if fd < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EEXIST) {
+        // SAFETY: the kernel just returned `fd` (checked non-negative) and nothing else owns it
         fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
     }
     if fd < 0 {
         return Err("cache_unsafe_path");
     }
+    // SAFETY: the kernel just returned `fd` (checked non-negative) and nothing else owns it
     let file = unsafe { File::from_raw_fd(fd) };
     let m = file.metadata().map_err(|_| "cache_unavailable")?;
-    if !m.is_file()
-        || m.nlink() != 1
-        || m.uid() != unsafe { libc::geteuid() }
-        || m.mode() & 0o077 != 0
-    {
+    if !m.is_file() || m.nlink() != 1 || m.uid() != crate::sys::euid() || m.mode() & 0o077 != 0 {
         return Err("cache_unsafe_path");
     }
     validate_acl(&file, true)?;
@@ -447,6 +465,7 @@ pub(crate) fn open_lock(dir: &File, name: &str) -> Result<File> {
 
 pub(crate) fn lock_exclusive(dir: &File, name: &str) -> Result<ExclusiveLock> {
     let file = open_lock(dir, name)?;
+    // SAFETY: integer arguments on a descriptor this function owns
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return Err("private_fs_busy");
     }
@@ -483,10 +502,12 @@ pub(crate) fn open_external(path: &Path) -> Result<File> {
             } else {
                 0
             };
+        // SAFETY: the kernel just returned `fd` (checked non-negative) and nothing else owns it
         let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) };
         if fd < 0 {
             return Err("mail_send_attachment_unreadable");
         }
+        // SAFETY: the kernel just returned `fd` (checked non-negative) and nothing else owns it
         parent = unsafe { File::from_raw_fd(fd) };
     }
     Ok(parent)
@@ -507,6 +528,8 @@ pub(crate) fn same_file_version(before: &std::fs::Metadata, after: &std::fs::Met
 }
 
 #[cfg(not(target_os = "macos"))]
+// same signature as the other platform or caller it stands in for
+#[allow(clippy::unnecessary_wraps)]
 fn validate_acl(_: &File, _: bool) -> Result<()> {
     Ok(())
 }

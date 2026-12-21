@@ -238,6 +238,8 @@ impl Session {
         }
         Ok(value)
     }
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     pub(super) async fn reader_call(
         &self,
         method: &str,
@@ -399,7 +401,7 @@ impl Session {
             .await
             .map_err(|_| "worker_failed")?
         };
-        let result = tokio::select! {result=tokio::time::timeout(allowance,operation)=>result.unwrap_or(Err("reader_timeout")),_=job.cancelled.notified()=>Err("reader_cancelled")};
+        let result = tokio::select! {result=tokio::time::timeout(allowance,operation)=>result.unwrap_or(Err("reader_timeout")),()=job.cancelled.notified()=>Err("reader_cancelled")};
         if result.is_err() {
             *job.live.lock().map_err(|_| "session_failed")? = false;
         }
@@ -407,22 +409,6 @@ impl Session {
     }
 }
 fn prepare(resource: &Value, id: &str, now: i64) -> Result<Prepared, &'static str> {
-    let mut prepared = message::content::prepare_for_render(resource, now)?;
-    let source = prepared
-        .as_object_mut()
-        .ok_or("invalid_message")?
-        .remove("html")
-        .and_then(|v| {
-            if let Value::String(source) = v {
-                Some(source)
-            } else {
-                None
-            }
-        })
-        .unwrap_or_default();
-    let has_html = !source.is_empty();
-    // Only calendar material and header metadata cross for existing invitation /
-    // unsubscribe views. MIME body and file octets remain in the native store.
     fn calendars(
         part: &Value,
         depth: usize,
@@ -458,6 +444,22 @@ fn prepare(resource: &Value, id: &str, now: i64) -> Result<Prepared, &'static st
         }
         Ok(())
     }
+    let mut prepared = message::content::prepare_for_render(resource, now)?;
+    let source = prepared
+        .as_object_mut()
+        .ok_or("invalid_message")?
+        .remove("html")
+        .and_then(|v| {
+            if let Value::String(source) = v {
+                Some(source)
+            } else {
+                None
+            }
+        })
+        .unwrap_or_default();
+    let has_html = !source.is_empty();
+    // Only calendar material and header metadata cross for existing invitation /
+    // unsubscribe views. MIME body and file octets remain in the native store.
     let mut parts = Vec::new();
     calendars(&resource["payload"], 0, &mut 4096, &mut parts)?;
     Ok(Prepared {
@@ -596,7 +598,7 @@ mod tests {
             "1",
             0,
             json!({}),
-            &Default::default(),
+            &Arc::default(),
             None,
         )
         .unwrap();
@@ -646,7 +648,7 @@ mod tests {
                 "1",
                 0,
                 json!({}),
-                &Default::default(),
+                &Arc::default(),
                 Some(&job.live)
             )
             .is_err()
@@ -698,7 +700,7 @@ mod tests {
             "k",
             0,
             json!({}),
-            &Default::default(),
+            &Arc::default(),
             None,
         )
         .unwrap();
@@ -723,7 +725,7 @@ mod tests {
         let options = json!({"withPlainText":true,"withReader":true});
         let mut old = super::super::content::render(
             &json!({"accountId":"a","messageId":"m","html":prepared.source,"options":options}),
-            &Default::default(),
+            &Arc::default(),
             None,
         )
         .unwrap();
@@ -735,7 +737,7 @@ mod tests {
             "m",
             "key",
             options,
-            &Default::default(),
+            &Arc::default(),
             None,
         )
         .unwrap()["nativeRender"]
@@ -765,16 +767,8 @@ mod tests {
         let prepared = prepare_for_store_bounded(resource.clone(), "m", 0, old_bytes).unwrap();
         assert!(prepared.fallback.is_some());
         assert_eq!(prepared.bytes().unwrap(), old_bytes);
-        let rendered = render_prepared(
-            &prepared,
-            "a",
-            "m",
-            "k",
-            json!({}),
-            &Default::default(),
-            None,
-        )
-        .unwrap();
+        let rendered =
+            render_prepared(&prepared, "a", "m", "k", json!({}), &Arc::default(), None).unwrap();
         assert_eq!(
             rendered,
             projection(
@@ -784,7 +778,7 @@ mod tests {
                 "k",
                 0,
                 json!({}),
-                &Default::default(),
+                &Arc::default(),
                 None
             )
             .unwrap()
@@ -795,7 +789,7 @@ mod tests {
     fn revision_tracks_every_render_policy_and_source_without_instance_keys() {
         let prepared = prepare(&fixture(), "m", 0).unwrap();
         let render = |p: &Prepared, key: &str, options: Value| {
-            render_prepared(p,"a","m",key,options,&Default::default(),None).unwrap()["nativeRender"]["revision"].clone()
+            render_prepared(p,"a","m",key,options,&Arc::default(),None).unwrap()["nativeRender"]["revision"].clone()
         };
         let first = render(&prepared, "first", json!({}));
         assert_eq!(first, render(&prepared, "second", json!({})));

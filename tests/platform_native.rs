@@ -9,6 +9,8 @@ mod platform;
 mod cache;
 #[cfg(windows)]
 pub use fili_mail::message;
+#[cfg(unix)]
+pub use fili_mail::sys;
 
 #[cfg(windows)]
 #[path = "support/windows_process.rs"]

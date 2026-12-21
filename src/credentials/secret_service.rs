@@ -5,6 +5,8 @@
 //! whole operation: opening the session, every method, prompt completion and a
 //! second attempt if there is one. A call that fails drops the shared session,
 //! and the read is repeated on a fresh one.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use ::secret_service::{EncryptionType, SecretService};
 use std::{
@@ -250,7 +252,7 @@ fn invalidate(shared: &Shared, session: &Arc<Session>) {
     }
 }
 
-/// This is close, never graceful_shutdown: waiting for a pending prompt or an
+/// This is close, never `graceful_shutdown`: waiting for a pending prompt or an
 /// outstanding clone before closing would recreate the indefinite wait. It runs
 /// when a session has already failed rather than after every operation, so it
 /// no longer races the handshake of the session that follows it.
@@ -259,10 +261,10 @@ async fn close(connection: zbus::Connection) {
 }
 
 async fn default_collection_locked(service: &SecretService<'_>) -> bool {
-    if let Ok(default) = service.get_default_collection().await {
-        if default.is_locked().await.unwrap_or(false) {
-            return true;
-        }
+    if let Ok(default) = service.get_default_collection().await
+        && default.is_locked().await.unwrap_or(false)
+    {
+        return true;
     }
     false
 }
@@ -422,4 +424,7 @@ pub(super) fn delete(key: &CredentialKey) -> Result<(), Error> {
 
 #[cfg(test)]
 #[path = "secret_service_tests.rs"]
+// The fake service implements zbus interfaces: their methods take self and
+// arguments it does not read, underscored
+#[allow(clippy::used_underscore_binding, clippy::unused_self)]
 mod tests;

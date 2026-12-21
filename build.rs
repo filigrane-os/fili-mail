@@ -16,13 +16,12 @@ fn main() {
     if let Ok(o) = std::process::Command::new("git")
         .args(["describe", "--tags", "--always", "--dirty"])
         .output()
+        && o.status.success()
     {
-        if o.status.success() {
-            println!(
-                "cargo:rustc-env=FILI_MAIL_GIT={}",
-                String::from_utf8_lossy(&o.stdout).trim()
-            );
-        }
+        println!(
+            "cargo:rustc-env=FILI_MAIL_GIT={}",
+            String::from_utf8_lossy(&o.stdout).trim()
+        );
     }
     let builder = CxxQtBuilder::new_qml_module(
         QmlModule::new("Fili.Mail")
@@ -62,6 +61,7 @@ fn main() {
         "src/gui/html/container.cpp",
     ]);
     // SAFETY: only include directories are added to cxx-qt's own C++ build
+    #[allow(unsafe_code)]
     let builder = unsafe {
         builder.cc_builder(|cc| {
             cc.include("third_party/litehtml/include")

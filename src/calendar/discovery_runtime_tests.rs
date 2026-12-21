@@ -57,6 +57,8 @@ impl Peer {
         }
     }
 
+    // test helper: owned arguments keep the call sites short
+    #[allow(clippy::needless_pass_by_value)]
     fn command(&mut self, value: Value) -> Value {
         writeln!(self.input, "{value}").unwrap();
         self.input.flush().unwrap();
@@ -65,6 +67,8 @@ impl Peer {
         serde_json::from_str(&line).unwrap()
     }
 
+    // test helper: owned arguments keep the call sites short
+    #[allow(clippy::needless_pass_by_value)]
     fn responses(&mut self, responses: Value) {
         self.command(json!({"responses": responses}));
     }

@@ -368,18 +368,12 @@ fn recovery_lock_releases_even_with_an_inherited_file_description() {
         .write(true)
         .open(&path)
         .unwrap();
-    assert_eq!(
-        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
+    assert!(file.try_lock().is_ok());
     let inherited = file.try_clone().unwrap();
     drop(crate::platform::private_fs::ExclusiveLock::from_locked(
         file,
     ));
     let contender = File::open(&path).unwrap();
-    assert_eq!(
-        unsafe { libc::flock(contender.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
+    assert!(contender.try_lock().is_ok());
     drop(inherited);
 }

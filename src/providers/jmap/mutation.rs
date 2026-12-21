@@ -1,5 +1,7 @@
 use super::mailbox::{Context, SUBMISSION, Snapshot, argument, fill, ids};
 use super::query::string;
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use serde_json::Map;
 fn sender_identity(bytes: &[u8], identities: &Value) -> Result<String, &'static str> {
@@ -145,7 +147,7 @@ impl Session {
         }
         // All patches are validated before the first network mutation.
         let change = patch(&added, &removed, roles, None)?;
-        if change.as_object().is_none_or(|change| change.is_empty()) {
+        if change.as_object().is_none_or(serde_json::Map::is_empty) {
             return Err("invalid_params");
         }
         let mut succeeded = Vec::new();
@@ -310,6 +312,8 @@ impl Session {
             .ok_or("jmap_invalid_response")?;
         Ok(json!(rows.iter().filter(|v|!string(&v["id"]).is_empty()&&!string(&v["email"]).is_empty()).map(|v|json!({"id":v["id"],"email":v["email"],"displayName":string(&v["name"]),"isPrimary":string(&v["email"]).eq_ignore_ascii_case(&snapshot.address),"isDefault":string(&v["email"]).eq_ignore_ascii_case(&snapshot.address)})).collect::<Vec<_>>()))
     }
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     async fn compose(
         &self,
         context: &Context,

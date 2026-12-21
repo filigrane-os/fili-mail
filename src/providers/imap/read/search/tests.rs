@@ -43,7 +43,7 @@ async fn peer(socket: TcpStream, counts: Arc<Counts>) {
             data.push_str("* CAPABILITY IMAP4rev1\r\n");
         } else if cmd == "O1 LIST \"\" \"*\"\r\n" {
             for index in 0..120 {
-                data.push_str(&format!("* LIST () \"/\" f{index:03}\r\n"));
+                let _ = write!(data, "* LIST () \"/\" f{index:03}\r\n");
             }
             data.push_str("* LIST (\\Trash) \"/\" Bin\r\n* LIST (\\Junk) \"/\" Spam\r\n* LIST (\\Noselect) \"/\" Root\r\n");
         } else if let Some(name) = cmd.strip_prefix("O1 SELECT ") {
@@ -55,20 +55,21 @@ async fn peer(socket: TcpStream, counts: Arc<Counts>) {
             } else {
                 1
             };
-            data.push_str(&format!(
+            let _ = write!(
+                data,
                 "* OK [UIDVALIDITY 1] stable\r\n* OK [UIDNEXT {next}] next\r\n"
-            ));
+            );
             delay = true;
         } else if let Some(rest) = cmd.strip_prefix("O1 UID SEARCH UID ") {
             counts.searches.fetch_add(1, Ordering::SeqCst);
             assert!(rest.ends_with(" UNDELETED ALL\r\n"));
             let (first, last) = rest.split_once(' ').unwrap().0.split_once(':').unwrap();
             let (first, last) = (first.parse::<u32>().unwrap(), last.parse::<u32>().unwrap());
-            assert!(last - first < BATCH as u32);
+            assert!(last - first < u32::try_from(BATCH).unwrap());
             data.push_str("* SEARCH");
             if folder == "f118" || folder == "f119" {
                 for uid in first..=last {
-                    data.push_str(&format!(" {uid}"));
+                    let _ = write!(data, " {uid}");
                 }
             }
             data.push_str("\r\n");
@@ -76,13 +77,13 @@ async fn peer(socket: TcpStream, counts: Arc<Counts>) {
         } else if cmd == "O1 UID FETCH 1:5000 (UID)\r\n" {
             counts.inventories.fetch_add(1, Ordering::SeqCst);
             for uid in 1..=5000 {
-                data.push_str(&format!("* {uid} FETCH (UID {uid})\r\n"));
+                let _ = write!(data, "* {uid} FETCH (UID {uid})\r\n");
             }
         } else if let Some(rest) = cmd.strip_prefix("O1 UID FETCH ") {
             if rest.ends_with(" (UID)\r\n") {
                 counts.verifications.fetch_add(1, Ordering::SeqCst);
                 for uid in rest.split_once(' ').unwrap().0.split(',') {
-                    data.push_str(&format!("* 1 FETCH (UID {uid})\r\n"));
+                    let _ = write!(data, "* 1 FETCH (UID {uid})\r\n");
                 }
                 data.push_str("O1 OK done\r\n");
                 write(&mut wire, data.as_bytes()).await.unwrap();
@@ -92,9 +93,10 @@ async fn peer(socket: TcpStream, counts: Arc<Counts>) {
             assert!(rest.ends_with(" (UID INTERNALDATE)\r\n"));
             for uid in uids(rest.split_once(' ').unwrap().0) {
                 let day = if uid == 1 { 28 } else { 20 };
-                data.push_str(&format!(
+                let _ = write!(
+                    data,
                     "* 1 FETCH (UID {uid} INTERNALDATE \"{day}-Sep-2026 12:00:00 +0000\")\r\n"
-                ));
+                );
             }
             delay = true;
         } else {
@@ -213,14 +215,14 @@ async fn sparse_peer(socket: TcpStream, fetches: Arc<AtomicUsize>) {
             data.push_str("* OK [UIDVALIDITY 1] stable\r\n* OK [UIDNEXT 5001] next\r\n");
         } else if cmd == "O1 UID FETCH 1:5000 (UID)\r\n" {
             for uid in 1..=5000 {
-                data.push_str(&format!("* {uid} FETCH (UID {uid})\r\n"));
+                let _ = write!(data, "* {uid} FETCH (UID {uid})\r\n");
             }
         } else if let Some(rest) = cmd.strip_prefix("O1 UID SEARCH UID ") {
             let (first, last) = rest.split_once(' ').unwrap().0.split_once(':').unwrap();
             let (first, last) = (first.parse::<u32>().unwrap(), last.parse::<u32>().unwrap());
             data.push_str("* SEARCH");
             for uid in (first..=last).filter(|uid| uid % 2 == 1) {
-                data.push_str(&format!(" {uid}"));
+                let _ = write!(data, " {uid}");
             }
             data.push_str("\r\n");
         } else if let Some(rest) = cmd.strip_prefix("O1 UID FETCH ") {
@@ -229,9 +231,10 @@ async fn sparse_peer(socket: TcpStream, fetches: Arc<AtomicUsize>) {
                 fetches.fetch_add(1, Ordering::SeqCst);
             }
             for uid in uids(set) {
-                data.push_str(&format!(
+                let _ = write!(
+                    data,
                     "* {uid} FETCH (UID {uid} INTERNALDATE \"20-Sep-2026 12:00:00 +0000\")\r\n"
-                ));
+                );
             }
         } else {
             panic!("unexpected command: {cmd}");
@@ -377,7 +380,7 @@ async fn generic_peer(socket: TcpStream, selected: Arc<std::sync::Mutex<Vec<Stri
         } else if cmd.starts_with("O1 UID SEARCH ") {
             data.push_str("* SEARCH");
             for (_, uid, _, _) in GENERIC.iter().filter(|m| m.0 == folder) {
-                data.push_str(&format!(" {uid}"));
+                let _ = write!(data, " {uid}");
             }
             data.push_str("\r\n");
         } else if let Some(rest) = cmd.strip_prefix("O1 UID FETCH ") {
@@ -396,7 +399,7 @@ async fn generic_peer(socket: TcpStream, selected: Arc<std::sync::Mutex<Vec<Stri
                     .iter()
                     .filter(|m| m.0 == folder && wanted.contains(&m.1))
                 {
-                    data.push_str(&format!("* 1 FETCH (UID {uid})\r\n"));
+                    let _ = write!(data, "* 1 FETCH (UID {uid})\r\n");
                 }
                 data.push_str("O1 OK done\r\n");
                 write(&mut wire, data.as_bytes()).await.unwrap();
@@ -415,14 +418,15 @@ async fn generic_peer(socket: TcpStream, selected: Arc<std::sync::Mutex<Vec<Stri
                         .lines()
                         .find(|l| l.starts_with("Message-ID:"))
                         .map_or(String::from("\r\n"), |l| format!("{l}\r\n\r\n"));
-                    item.push_str(&format!(
+                    let _ = write!(
+                        item,
                         " RFC822.SIZE {} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{}}}\r\n{header}",
                         raw.len(),
                         header.len()
-                    ));
+                    );
                 } else {
                     assert!(fields.contains("BODY.PEEK[]"), "{fields}");
-                    item.push_str(&format!(" BODY[] {{{}}}\r\n{raw}", raw.len()));
+                    let _ = write!(item, " BODY[] {{{}}}\r\n{raw}", raw.len());
                 }
                 data.push_str(&item);
                 data.push_str(")\r\n");

@@ -85,11 +85,11 @@ fn metadata_state(path: &std::path::Path) -> MetadataState {
     let metadata = fs::metadata(path).unwrap();
     #[cfg(unix)]
     {
-        return MetadataState {
+        MetadataState {
             mode: metadata.mode(),
             modified: (metadata.mtime(), metadata.mtime_nsec()),
             changed: (metadata.ctime(), metadata.ctime_nsec()),
-        };
+        }
     }
     #[cfg(windows)]
     {
@@ -148,6 +148,7 @@ pub(crate) fn fixture_tree(root: &std::path::Path) -> Vec<(PathBuf, MetadataStat
 impl Drop for AccountFixture {
     fn drop(&mut self) {
         drop(self.dirs_override.take());
+        // SAFETY: the test runs alone in its own single-threaded process (`isolated`) or holds the ENVIRONMENT lock, so nothing reads the environment meanwhile
         unsafe {
             if let Some(previous) = &self.previous {
                 env::set_var("XDG_CONFIG_HOME", previous);
@@ -155,6 +156,7 @@ impl Drop for AccountFixture {
                 env::remove_var("XDG_CONFIG_HOME");
             }
         }
+        // SAFETY: the test runs alone in its own single-threaded process (`isolated`) or holds the ENVIRONMENT lock, so nothing reads the environment meanwhile
         unsafe {
             if let Some(previous) = &self.previous_state {
                 env::set_var("XDG_STATE_HOME", previous);
@@ -167,6 +169,7 @@ impl Drop for AccountFixture {
                 env::remove_var("HOME");
             }
         }
+        // SAFETY: the test runs alone in its own single-threaded process (`isolated`) or holds the ENVIRONMENT lock, so nothing reads the environment meanwhile
         unsafe {
             if let Some(previous) = &self.previous_cache {
                 env::set_var("XDG_CACHE_HOME", previous);
@@ -178,10 +181,12 @@ impl Drop for AccountFixture {
     }
 }
 
+// test helper: owned arguments keep the call sites short
+#[allow(clippy::needless_pass_by_value)]
 pub(crate) fn account_fixture(registry: Value) -> AccountFixture {
     let environment = ENVIRONMENT
         .lock()
-        .unwrap_or_else(|error| error.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let root = env::temp_dir().canonicalize().unwrap().join(format!(
         "fili-mail-mail-tests-{}-{}",
         std::process::id(),
@@ -202,9 +207,13 @@ pub(crate) fn account_fixture(registry: Value) -> AccountFixture {
     .unwrap();
     let dirs_override =
         crate::platform::dirs::install_test_override(dirs.clone(), home.clone()).unwrap();
+    // SAFETY: the test runs alone in its own single-threaded process (`isolated`) or holds the ENVIRONMENT lock, so nothing reads the environment meanwhile
     unsafe { env::set_var("XDG_CONFIG_HOME", root.join("config")) };
+    // SAFETY: the test runs alone in its own single-threaded process (`isolated`) or holds the ENVIRONMENT lock, so nothing reads the environment meanwhile
     unsafe { env::set_var("XDG_CACHE_HOME", root.join("cache")) };
+    // SAFETY: the test runs alone in its own single-threaded process (`isolated`) or holds the ENVIRONMENT lock, so nothing reads the environment meanwhile
     unsafe { env::set_var("XDG_STATE_HOME", root.join("state")) };
+    // SAFETY: the test runs alone in its own single-threaded process (`isolated`) or holds the ENVIRONMENT lock, so nothing reads the environment meanwhile
     unsafe { env::set_var("HOME", &home) };
     let config = crate::platform::private_fs::directories(
         &dirs.config,
@@ -299,6 +308,8 @@ async fn production_mail_action_dry_runs_all_operations_without_creating_local_s
     }
 }
 
+// test helper: owned arguments keep the call sites short
+#[allow(clippy::needless_pass_by_value)]
 fn request_error<T>(result: Result<T, &'static str>) -> &'static str {
     match result {
         Ok(_) => panic!("request unexpectedly parsed"),

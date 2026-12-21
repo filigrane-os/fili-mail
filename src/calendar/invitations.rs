@@ -5,6 +5,8 @@ use std::future::Future;
 
 static WRITES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 pub fn validate(p: &Value) -> Result<(), &'static str> {
     let fields = p.as_object().ok_or("invalid_params")?;
     if fields.keys().any(|k| {
@@ -173,6 +175,8 @@ fn destination_owner(source: &Value) -> Result<&str, &'static str> {
     Ok(owner)
 }
 
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 async fn save<F, Fut>(p: &Value, mut request: F) -> Result<Value, &'static str>
 where
     F: FnMut(Value) -> Fut,

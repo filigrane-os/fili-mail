@@ -107,7 +107,7 @@ impl Service {
         Ok((objects, path("/")))
     }
 }
-/// The default collection, so a Put reaches CreateItem. It counts the calls
+/// The default collection, so a Put reaches `CreateItem`. It counts the calls
 /// that actually reached the daemon, then refuses, which is the shape of a
 /// write the daemon commits and the client never hears about.
 struct Collection {
@@ -191,6 +191,8 @@ impl Fixture {
             .store(true, Ordering::SeqCst);
         fixture
     }
+    // test scenario flags
+    #[allow(clippy::fn_params_excessive_bools)]
     fn build(
         denial: bool,
         missing: bool,
@@ -566,7 +568,7 @@ fn credentials_native_linux_silently_unlocks_a_locked_item() {
 /// during sign-in, before any mailbox request, so refusing here is what made
 /// Gmail sign-in fail with a generic keyring error after Google had already
 /// handed back a token. The daemon counts the calls, so this asserts the
-/// unlock reached it and the write then reached CreateItem.
+/// unlock reached it and the write then reached `CreateItem`.
 #[test]
 #[ignore = "requires native dbus-daemon; mandatory in the Linux credential gate"]
 fn credentials_native_linux_a_locked_collection_is_unlocked_before_a_write() {

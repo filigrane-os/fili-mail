@@ -44,14 +44,14 @@ fn count(messages: &[Value]) -> BTreeMap<String, Entry> {
             }
             seen.push(key.clone());
             let entry = found.entry(key).or_default();
-            entry.email = email.to_owned();
+            email.clone_into(&mut entry.email);
             entry.uses += 1;
             if date > entry.last.as_str() {
-                entry.last = date.to_owned();
+                date.clone_into(&mut entry.last);
             }
             let name = person["name"].as_str().unwrap_or("");
             if entry.name.is_empty() && name != email {
-                entry.name = name.to_owned();
+                name.clone_into(&mut entry.name);
             }
         }
     }
@@ -92,13 +92,13 @@ fn rank(book: Value, usage: &Usage) -> Value {
         let sum = total.entry(key).or_default();
         sum.uses += entry.uses;
         if entry.last > sum.last {
-            sum.last = entry.last.clone();
+            sum.last.clone_from(&entry.last);
         }
         if sum.email.is_empty() {
-            sum.email = entry.email.clone();
+            sum.email.clone_from(&entry.email);
         }
         if sum.name.is_empty() {
-            sum.name = entry.name.clone();
+            sum.name.clone_from(&entry.name);
         }
     }
     let Value::Array(mut rows) = book else {

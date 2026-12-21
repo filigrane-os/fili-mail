@@ -1,6 +1,7 @@
 pub mod account;
 // Detached assistant workers currently rely on Linux pidfds and private storage.
 #[cfg(all(feature = "agent", unix))]
+#[allow(unsafe_code)] // pidfds, setsid and private storage over libc; not part of Filigrane's build
 pub mod agent;
 pub mod attachment;
 pub mod auth;
@@ -26,10 +27,15 @@ pub mod outbox;
 pub mod platform;
 pub mod print_page;
 pub mod process;
+#[allow(unsafe_code)] // prctl(PR_SET_NAME): the whole module is that call
 pub mod process_name;
 pub mod providers;
 pub mod public_http;
 pub mod sync;
+// libc calls without a safe std API, behind safe functions
+#[cfg(unix)]
+#[allow(unsafe_code)]
+pub mod sys;
 pub mod tls;
 pub mod window;
 pub mod window_parts;

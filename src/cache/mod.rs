@@ -82,8 +82,8 @@ fn account_name(account: &str) -> Result<String> {
     }
     let mut encoded = encode(&account.to_lowercase());
     if encoded.len() > 120 {
-        let hash = encoded.bytes().fold(0x811c9dc5_u32, |hash, byte| {
-            (hash ^ byte as u32).wrapping_mul(0x01000193)
+        let hash = encoded.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
         });
         encoded = format!("{}-{hash:x}", &encoded[..120]);
     }
@@ -265,6 +265,8 @@ fn put_at(root: &Path, params: &Value, body: &Value) -> Result<Value> {
     Ok(json!({"stored":true}))
 }
 
+// the names compared are ones this app writes itself, in lowercase
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
 fn entries(dir: &File) -> Result<Vec<(SystemTime, String)>> {
     let mut found = Vec::new();
     for name in names(dir)?

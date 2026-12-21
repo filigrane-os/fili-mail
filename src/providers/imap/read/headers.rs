@@ -9,6 +9,8 @@
 //! Filling is incremental: the UIDs of the folder the server lists and the index lacks are fetched in batches. A
 //! large gap is filled in the background (the search of that moment goes to the server); a small one is filled
 //! before answering. A change of UIDVALIDITY drops the folder's rows; UIDs that left the folder are pruned.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -143,7 +145,7 @@ fn row_of(uid: u32, raw: &[u8]) -> Row {
         headers
             .iter()
             .filter(|h| h.get_key_ref().eq_ignore_ascii_case(name))
-            .map(|h| h.get_value())
+            .map(mailparse::MailHeader::get_value)
             .collect::<Vec<_>>()
             .join(" ")
             .to_lowercase()
@@ -185,7 +187,7 @@ fn load(account: &str, folder: &str, validity: u64) -> Result<Vec<Row>> {
     let failed = |_| "cache_unavailable";
     db.execute(
         "DELETE FROM hdr WHERE account = ?1 AND folder = ?2 AND validity <> ?3",
-        rusqlite::params![account, folder, validity as i64],
+        rusqlite::params![account, folder, validity.cast_signed()],
     )
     .map_err(failed)?;
     let mut statement = db
@@ -221,7 +223,7 @@ fn store(account: &str, folder: &str, validity: u64, rows: &[Row]) -> Result<()>
                 .execute(rusqlite::params![
                     account,
                     folder,
-                    validity as i64,
+                    validity.cast_signed(),
                     r.uid,
                     r.subject,
                     r.sender,
@@ -402,7 +404,7 @@ mod tests {
     fn criteria_the_index_does_not_know_go_to_the_server() {
         for criteria in [
             r#"TEXT "facture""#,
-            r#"UNSEEN"#,
+            r"UNSEEN",
             r#"OR SUBJECT "a" OR FROM "b" TO "a""#,
             r#"FROM "unterminated"#,
             "",

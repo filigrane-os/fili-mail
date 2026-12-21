@@ -1,4 +1,6 @@
 //! Mailbox discovery, UID search and MIME reads. No protocol is interpreted by QML.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,7 +33,11 @@ impl Node {
         String::from_utf8(self.text().to_vec()).map_err(|_| "imap_invalid_response")
     }
 }
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 fn nodes(data: &[u8]) -> Result<Vec<Vec<Node>>> {
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     fn parse(
         data: &[u8],
         at: &mut usize,
@@ -55,12 +61,12 @@ fn nodes(data: &[u8]) -> Result<Vec<Vec<Node>>> {
                 b'\n' => {
                     *at += 1;
                     if !nested {
-                        out.push(Node::End)
+                        out.push(Node::End);
                     }
                 }
                 b'(' => {
                     *at += 1;
-                    if nested && out.len() > 100000 {
+                    if nested && out.len() > 100_000 {
                         return Err("imap_response_too_complex");
                     }
                     out.push(Node::List(parse(data, at, true, budget, depth + 1)?));
@@ -86,9 +92,9 @@ fn nodes(data: &[u8]) -> Result<Vec<Vec<Node>>> {
                         if c == b'\\' {
                             let c = *data.get(*at).ok_or("imap_invalid_response")?;
                             *at += 1;
-                            v.push(c)
+                            v.push(c);
                         } else {
-                            v.push(c)
+                            v.push(c);
                         }
                     }
                     if !ended {
@@ -128,9 +134,9 @@ fn nodes(data: &[u8]) -> Result<Vec<Vec<Node>>> {
                             break;
                         }
                         if c == b'[' {
-                            brackets += 1
+                            brackets += 1;
                         } else if c == b']' {
-                            brackets = brackets.saturating_sub(1)
+                            brackets = brackets.saturating_sub(1);
                         }
                         *at += 1;
                     }
@@ -150,7 +156,7 @@ fn nodes(data: &[u8]) -> Result<Vec<Vec<Node>>> {
     Ok(flat
         .split(|n| *n == Node::End)
         .filter(|row| !row.is_empty())
-        .map(|row| row.to_vec())
+        .map(<[Node]>::to_vec)
         .collect())
 }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -320,7 +326,7 @@ pub(super) fn mailbox_name(name: &str) -> String {
         };
         let chunk = &rest[..end];
         if chunk.is_empty() {
-            out.push('&')
+            out.push('&');
         } else {
             let decoded = STANDARD_NO_PAD
                 .decode(chunk.replace(',', "/"))
@@ -337,11 +343,11 @@ pub(super) fn mailbox_name(name: &str) -> String {
                     .ok()
                 });
             if let Some(decoded) = decoded {
-                out.push_str(&decoded)
+                out.push_str(&decoded);
             } else {
                 out.push('&');
                 out.push_str(chunk);
-                out.push('-')
+                out.push('-');
             }
         }
         rest = &rest[end + 1..];
@@ -376,7 +382,7 @@ fn query(query: &str) -> Result<(String, String)> {
                     folder.push(*bytes.get(at).ok_or("invalid_params")?);
                     at += 1;
                 } else {
-                    folder.push(b)
+                    folder.push(b);
                 }
             }
             if !ended {
@@ -421,6 +427,8 @@ fn search_uids(data: &[u8]) -> Result<Vec<u32>> {
     }
     Ok(out.into_iter().collect())
 }
+// the similar names are distinct words
+#[allow(clippy::similar_names)]
 fn fetched_dates(data: &[u8]) -> Result<BTreeMap<u32, i64>> {
     let mut dates = BTreeMap::new();
     for row in nodes(data)? {
@@ -438,8 +446,7 @@ fn fetched_dates(data: &[u8]) -> Result<BTreeMap<u32, i64>> {
                         pair[1].string()?.trim(),
                         "%d-%b-%Y %H:%M:%S %z",
                     )
-                    .map(|date| date.timestamp_millis())
-                    .unwrap_or(0),
+                    .map_or(0, |date| date.timestamp_millis()),
                 );
             }
         }
@@ -512,6 +519,8 @@ fn select_state(data: &[u8]) -> Option<(u64, u64, u64)> {
     Some((after("[UIDVALIDITY ")?, after("[UIDNEXT ")?, exists))
 }
 
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 async fn list(w: &mut Wire, p: &Value, boxes: &Mailboxes) -> Result<Value> {
     let limit = p["limit"].as_u64().unwrap_or(25).clamp(1, 100) as usize;
     let offset = p["pageToken"]
@@ -548,16 +557,16 @@ async fn list(w: &mut Wire, p: &Value, boxes: &Mailboxes) -> Result<Value> {
             .iter()
             .map(|n| {
                 n.as_u64()
-                    .filter(|n| *n > 0 && *n <= u32::MAX as u64)
-                    .map(|n| n as u32)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .filter(|n| *n > 0)
                     .ok_or("invalid_params")
             })
             .collect::<Result<Vec<_>>>()?;
         ceiling = Some(
             state["ceiling"]
                 .as_u64()
-                .filter(|n| *n <= u32::MAX as u64)
-                .ok_or("invalid_params")? as u32,
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or("invalid_params")?,
         );
     }
     // UID order is not arrival order (notably during Proton Bridge imports).
@@ -627,16 +636,16 @@ async fn list(w: &mut Wire, p: &Value, boxes: &Mailboxes) -> Result<Value> {
             );
         }
         if let Some(ceiling) = ceiling {
-            snapshot.retain(|uid| *uid <= ceiling)
+            snapshot.retain(|uid| *uid <= ceiling);
         }
         if criteria.is_empty() {
             return Ok::<_, &'static str>((snapshot, dates));
         }
         // A quick header search is answered by the local index when it can (Proton Bridge scans every message).
-        if let Some((validity, _, _)) = state {
-            if let Some(found) = headers::search(p, &folder, validity, &snapshot, &criteria).await {
-                return Ok((found, dates));
-            }
+        if let Some((validity, _, _)) = state
+            && let Some(found) = headers::search(p, &folder, validity, &snapshot, &criteria).await
+        {
+            return Ok((found, dates));
         }
         let mut matches = Vec::new();
         for window in snapshot.chunks(4096).rev() {
@@ -675,7 +684,7 @@ fn flags_labels(flags: &[String], folder: &str, boxes: &Mailboxes) -> Vec<String
     let has = |flag: &str| flags.iter().any(|f| f.eq_ignore_ascii_case(flag));
     let mut labels = Vec::new();
     if !has("\\Seen") {
-        labels.push("UNREAD".into())
+        labels.push("UNREAD".into());
     }
     for (flag, label) in [
         ("\\Flagged", "STARRED"),
@@ -683,11 +692,11 @@ fn flags_labels(flags: &[String], folder: &str, boxes: &Mailboxes) -> Vec<String
         ("\\Deleted", "TRASH"),
     ] {
         if has(flag) {
-            labels.push(label.into())
+            labels.push(label.into());
         }
     }
     if folder.eq_ignore_ascii_case("INBOX") {
-        labels.push("INBOX".into())
+        labels.push("INBOX".into());
     }
     for (flag, label) in [
         ("\\sent", "SENT"),
@@ -701,7 +710,7 @@ fn flags_labels(flags: &[String], folder: &str, boxes: &Mailboxes) -> Vec<String
             .is_some_and(|name| name.eq_ignore_ascii_case(folder))
             && !labels.iter().any(|id| id == label)
         {
-            labels.push(label.into())
+            labels.push(label.into());
         }
     }
     labels
@@ -727,6 +736,8 @@ fn snippet(payload: &Value) -> String {
         .and_then(|parts| parts.iter().map(snippet).find(|text| !text.is_empty()))
         .unwrap_or_default()
 }
+// the similar names are distinct words
+#[allow(clippy::similar_names)]
 fn parse_messages(data: &[u8], folder: &str, full: bool, boxes: &Mailboxes) -> Result<Vec<Value>> {
     let mut result = Vec::new();
     for row in nodes(data)? {
@@ -744,24 +755,23 @@ fn parse_messages(data: &[u8], folder: &str, full: bool, boxes: &Mailboxes) -> R
             let key = &fields[i];
             let value = &fields[i + 1];
             if key.is("UID") {
-                uid = value.number()
+                uid = value.number();
             } else if key.is("FLAGS") {
                 flags = value
                     .list()
                     .iter()
                     .map(Node::string)
-                    .collect::<Result<Vec<_>>>()?
+                    .collect::<Result<Vec<_>>>()?;
             } else if key.is("INTERNALDATE") {
                 date = chrono::DateTime::parse_from_str(&value.string()?, "%d-%b-%Y %H:%M:%S %z")
-                    .map(|d| d.timestamp_millis())
-                    .unwrap_or(0)
+                    .map_or(0, |d| d.timestamp_millis());
             } else if key.is("RFC822.SIZE") {
                 size = std::str::from_utf8(value.text())
                     .ok()
                     .and_then(|s| s.parse().ok())
-                    .unwrap_or(0)
+                    .unwrap_or(0);
             } else if key.text().to_ascii_uppercase().starts_with(b"BODY[") {
-                raw = Some(value.text())
+                raw = Some(value.text());
             }
             i += 2;
         }
@@ -773,6 +783,7 @@ fn parse_messages(data: &[u8], folder: &str, full: bool, boxes: &Mailboxes) -> R
     Ok(result)
 }
 async fn messages(p: &Value) -> Result<Value> {
+    use futures_util::StreamExt;
     let ids = p["ids"].as_array().ok_or("invalid_params")?;
     if ids.len() > 500 {
         return Err("invalid_params");
@@ -800,8 +811,9 @@ async fn messages(p: &Value) -> Result<Value> {
         }
         cursor["offset"]
             .as_u64()
-            .filter(|n| *n <= ids.len() as u64)
-            .ok_or("invalid_params")? as usize
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| *n <= ids.len())
+            .ok_or("invalid_params")?
     } else {
         0
     };
@@ -841,7 +853,6 @@ async fn messages(p: &Value) -> Result<Value> {
             .await
             .map_err(|_| "worker_failed")?
     });
-    use futures_util::StreamExt;
     let mut results = futures_util::stream::iter(futures).buffer_unordered(4);
     let mut found = BTreeMap::new();
     let mut error = None;
@@ -876,9 +887,9 @@ fn status(data: &[u8]) -> Result<(u64, u64)> {
                     .ok()
                     .and_then(|s| s.parse::<u64>().ok());
                 if pair[0].is("MESSAGES") {
-                    count = n
+                    count = n;
                 } else if pair[0].is("UNSEEN") {
-                    unseen = n
+                    unseen = n;
                 }
             }
             return Ok((
@@ -921,15 +932,6 @@ pub(super) async fn call(method: &str, p: &Value) -> Result<Value> {
         return search::call(p).await;
     }
     if method == "imap.attachment" {
-        let mut request = p.clone();
-        request["ids"] = json!([string(p, "messageId")?]);
-        request["full"] = json!(true);
-        request["progressive"] = json!(false);
-        let data = messages(&request).await?;
-        let message = data["messages"]
-            .as_array()
-            .and_then(|v| v.first())
-            .ok_or("imap_message_missing")?;
         fn part<'a>(payload: &'a Value, id: &str) -> Option<&'a str> {
             if payload["body"]["attachmentId"] == id {
                 return payload["body"]["data"].as_str();
@@ -939,6 +941,15 @@ pub(super) async fn call(method: &str, p: &Value) -> Result<Value> {
                 .iter()
                 .find_map(|p| part(p, id))
         }
+        let mut request = p.clone();
+        request["ids"] = json!([string(p, "messageId")?]);
+        request["full"] = json!(true);
+        request["progressive"] = json!(false);
+        let data = messages(&request).await?;
+        let message = data["messages"]
+            .as_array()
+            .and_then(|v| v.first())
+            .ok_or("imap_message_missing")?;
         return Ok(
             json!({"data":part(&message["payload"],string(p,"attachmentId")?).ok_or("imap_attachment_missing")?}),
         );
