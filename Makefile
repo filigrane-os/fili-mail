@@ -30,7 +30,9 @@ build:
 
 # The engine tests link without Qt. They run in debug with the test credential store: the integration tests of tests/cli.rs
 # need it (it refuses release builds), otherwise they look for a Secret Service and stop at auth_signed_out.
+# The agent feature (not in the default build) is checked too, so that it cannot stop compiling unseen.
 test:
+	$(CARGO) check --locked --no-default-features --features agent
 	$(CARGO) test --locked --no-default-features --features integration-test-credentials
 	python3 -I scripts/check-kit-qml.py
 	python3 -I scripts/check-compose-keys.py

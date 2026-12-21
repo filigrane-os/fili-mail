@@ -344,31 +344,38 @@ where
     F: Fn(&'a str) -> Fut,
     Fut: Future<Output = Result<Value>>,
 {
-    let mut pending = stream::iter(ids.iter().enumerate().map(|(index, id)| {
-        let future = fetch(id);
-        let previous = summaries[index].clone();
-        let id = id.clone();
-        async move {
-            let resource = future.await?;
-            let row = tokio::task::spawn_blocking(move || {
-                let prepared = crate::message::content::prepare(
-                    &resource,
-                    chrono::Utc::now().timestamp_millis(),
-                )?;
-                let mut row = crate::account::model::apply(
-                    &json!({"operation":"detailSummary","args":[previous,prepared["summary"]]}),
-                )?;
-                row["id"] = json!(id);
-                row["bodyText"] = prepared["body"]["text"].clone();
-                row["attachments"] = prepared["attachments"].clone();
-                Ok::<_, &'static str>(row)
-            })
-            .await
-            .map_err(|_| "agent_context_failed")??;
-            Ok::<_, &'static str>((index, row))
-        }
-    }))
-    .buffer_unordered(CONCURRENCY);
+    // The futures are made into a Vec before they are streamed: a stream over `iter().map(closure)` held across the
+    // awaits below makes rustc fail to prove that the daemon's tasks awaiting `Session::dispatch` are `Send`
+    // (higher-ranked lifetime error), which broke `--features agent`
+    let futures: Vec<_> = ids
+        .iter()
+        .enumerate()
+        .map(|(index, id)| {
+            let future = fetch(id);
+            let previous = summaries[index].clone();
+            let id = id.clone();
+            async move {
+                let resource = future.await?;
+                let row = tokio::task::spawn_blocking(move || {
+                    let prepared = crate::message::content::prepare(
+                        &resource,
+                        chrono::Utc::now().timestamp_millis(),
+                    )?;
+                    let mut row = crate::account::model::apply(
+                        &json!({"operation":"detailSummary","args":[previous,prepared["summary"]]}),
+                    )?;
+                    row["id"] = json!(id);
+                    row["bodyText"] = prepared["body"]["text"].clone();
+                    row["attachments"] = prepared["attachments"].clone();
+                    Ok::<_, &'static str>(row)
+                })
+                .await
+                .map_err(|_| "agent_context_failed")??;
+                Ok::<_, &'static str>((index, row))
+            }
+        })
+        .collect();
+    let mut pending = stream::iter(futures).buffer_unordered(CONCURRENCY);
     let mut rows = vec![Value::Null; ids.len()];
     let mut chars = 0usize;
     while let Some(result) = pending.next().await {
