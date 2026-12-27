@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.23.0
+
+- Themes may bring ornaments ([decor] of the theme file, see the noel theme): snow, a frame and figures around the window, in the sidebar, on dialogs and buttons. A window that is already open takes them, and gives them back, when the theme changes. Nothing changes under a theme without them (fili-ui kit v0.43.1).
+- Menus open at the pointer when the theme insets the content of the window.
+- Its views can be opened by Disposition (`views` in the ctl catalog).
+
 ## 1.22.1
 
 - Send Now visibly sends: the band stops counting down and shows "Sending to ..." once the message is released, and Undo only acts while the delay runs.
