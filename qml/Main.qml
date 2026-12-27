@@ -272,12 +272,17 @@ ApplicationWindow {
         const l = (accountFolders[acct] || []).find(l => l.id === id);
         return l ? l.rawName : id;
     }
+    // A menu at a point of the window: a theme may inset the content ([decor] window_top, window_frame), where the menu is
+    function openMenuAt(menu, x, y, entries) {
+        const p = menu.mapFromItem(null, x, y);
+        menu.openAt(p.x, p.y, entries);
+    }
     function openContext(kind, data, x, y) {
         if (kind === "tab" && data.startsWith("cat:")) return; // the category tabs cannot be removed
         contextKind = kind;
         contextData = data;
         if (kind === "catpick") {
-            popup.openAt(x, y, [{ id: "none", label: Facteur.tr("None") }].concat((accountFolders[accountDialog.accountId] || []).map(l => ({ id: l.id, label: l.rawName }))));
+            openMenuAt(popup, x, y, [{ id: "none", label: Facteur.tr("None") }].concat((accountFolders[accountDialog.accountId] || []).map(l => ({ id: l.id, label: l.rawName }))));
             return;
         }
         const entries = kind === "box"
@@ -289,7 +294,7 @@ ApplicationWindow {
             : kind === "account"
             ? [{ id: "edit", label: Facteur.tr("Edit account…") }, { id: "remove", label: Facteur.tr("Remove account…"), danger: true }]
             : [{ id: "edit", label: Facteur.tr("Edit label…") }, { id: "delete", label: Facteur.tr("Delete label…"), danger: true }];
-        popup.openAt(x, y, entries);
+        openMenuAt(popup, x, y, entries);
     }
     // An address of the reader's header: copy it (alone, with its name, or the whole line), write to it, its messages
     function fullAddress(a) { return a.display && a.display !== a.email ? (/[,;"<>@]/.test(a.display) ? "\"" + a.display.replace(/"/g, "") + "\"" : a.display) + " <" + a.email + ">" : a.email }
@@ -301,7 +306,7 @@ ApplicationWindow {
         if (contextData.group.length > 1) entries.push({ id: "copy-all", label: Facteur.tr("Copy All %1 Addresses").replace("%1", contextData.group.length) });
         entries.push({ id: "write", label: Facteur.tr("New Message to %1").replace("%1", address.display || address.email) });
         entries.push({ id: "filter", label: Facteur.tr("Show all messages from this address") });
-        popup.openAt(x, y, entries);
+        openMenuAt(popup, x, y, entries);
     }
     function runAddress(id) {
         const a = contextData.address;
@@ -324,7 +329,7 @@ ApplicationWindow {
         if (image) entries.push({ id: "copy-image", label: Facteur.tr("Copy Image") });
         if (reader.hasSelection) entries.push({ id: "copy", label: Facteur.tr("Copy") });
         entries.push({ id: "select-all", label: Facteur.tr("Select All") });
-        popup.openAt(x, y, entries);
+        openMenuAt(popup, x, y, entries);
     }
     // Changes on their way to the server (footer: "Moving to trash…"), and a bulk action on a whole sender
     property var pendingActs: ({ trash: 0, archive: 0, spam: 0 })
@@ -373,7 +378,7 @@ ApplicationWindow {
         if (!f || !f.email) return;
         contextKind = "message";
         contextData = { ids: [], id: selectedId, email: f.email, acct: selectedRef.acct };
-        popup.openAt(x, y, [
+        openMenuAt(popup, x, y, [
             { id: "filter-sender", label: Facteur.tr("Show all messages from this sender") },
             { id: "trash-sender", label: Facteur.tr("Move all from this sender to trash"), danger: true },
             { id: "archive-sender", label: Facteur.tr("Archive all from this sender") },
@@ -420,7 +425,7 @@ ApplicationWindow {
         entries.push({ id: "spam", label: Facteur.tr("Mark as spam") });
         if (!inTrash) entries.push({ id: "trash", label: Facteur.tr("Move to trash"), danger: true });
         else if (canEmptyTrash) entries.push({ id: "empty-trash", label: Facteur.tr("Empty Trash…"), danger: true });
-        popup.openAt(x, y, entries);
+        openMenuAt(popup, x, y, entries);
     }
     function runContext(id) {
         if (contextKind === "rail-more") { win.mailbox = id; return; }
@@ -1893,7 +1898,7 @@ ApplicationWindow {
             sectionTitle: win.isImap() && !win.bridge ? Facteur.tr("Folders") : Facteur.tr("Labels")
             onAddAccount: { win.addError = ""; win.adding = true }
             onContextRequested: (kind, data, x, y) => win.openContext(kind, data, x, y)
-            onMoreRequested: (entries, x, y) => { win.contextKind = "rail-more"; popup.openAt(x, y, entries) }
+            onMoreRequested: (entries, x, y) => { win.contextKind = "rail-more"; win.openMenuAt(popup, x, y, entries) }
         }
         // Bar over the list and the reader, then the two side by side
         Column {
@@ -1989,8 +1994,8 @@ ApplicationWindow {
                     onSaveAllAttachments: Facteur.saveAllAttachments(win.selectedRef.acct, win.selectedRef.id, JSON.stringify(reader.attachments.filter(a => !!a.attachmentId).map(a => ({ attachmentId: a.attachmentId, filename: a.filename }))))
                     onSaveAttachment: index => Facteur.saveAttachment(win.selectedRef.acct, win.selectedRef.id, reader.attachments[index].attachmentId, reader.attachments[index].filename)
                     onPageMenu: (x, y, link, image) => win.openPageMenu(x, y, link, image)
-                    onAddressMenu: (x, y, address, group) => { const p = popup.mapFromItem(null, x, y); win.openAddressMenu(p.x, p.y, address, group) }
-                    onSenderMenu: (x, y) => { const p = popup.mapFromItem(null, x, y); win.openSenderMenu(p.x, p.y) }
+                    onAddressMenu: (x, y, address, group) => win.openAddressMenu(x, y, address, group)
+                    onSenderMenu: (x, y) => win.openSenderMenu(x, y)
                     onTrashSender: win.actSender("trash", win.selectedRef.acct, reader.summary ? reader.summary.from.email : "")
                     onFilterSender: win.filterSender(reader.summary ? reader.summary.from.email : "")
                     onLoadImages: { reader.loadingImages = true; Facteur.loadImages(win.selectedRef.acct, win.selectedRef.id) }
