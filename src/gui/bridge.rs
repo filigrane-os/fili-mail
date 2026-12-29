@@ -351,6 +351,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openMessage"]
         fn open_message(self: Pin<&mut Facteur>, account: &QString, id: &QString);
+        // Fetches a message that may be opened next, without showing anything
+        #[qinvokable]
+        #[cxx_name = "readAhead"]
+        fn read_ahead(self: &Facteur, account: &QString, id: &QString);
         #[qsignal]
         fn opened(self: Pin<&mut Facteur>, id: &QString, result: &QString);
         // The same message with its remote pictures loaded (the user asked for them); answered by `opened`
@@ -1755,6 +1759,16 @@ impl qobject::Facteur {
         });
     }
 
+    pub fn read_ahead(&self, account: &QString, id: &QString) {
+        let (account, id) = (account.to_string(), id.to_string());
+        let (runtime, session) = engine();
+        runtime.spawn(async move {
+            if let Err(e) = session.read_ahead(&account, &id).await {
+                log::debug!("read ahead failed: {e}");
+            }
+        });
+    }
+
     pub fn load_images(self: Pin<&mut Self>, account: &QString, id: &QString) {
         let (account, id) = (account.to_string(), id.to_string());
         let qt = self.qt_thread();
@@ -2454,7 +2468,7 @@ async fn read_message(
     load: bool,
 ) -> Result<Value, &'static str> {
     // Layout mode: the sanitized HTML stays whole (tables, style sheets) for HtmlView (litehtml)
-    let mut params = json!({"account": account, "id": id, "layout": true});
+    let mut params = json!({"account": account, "id": id, "layout": true, "cached": true});
     let mut value = session.dispatch("mail.read", &params).await?;
     let sources: Vec<String> = value["message"]["nativeRender"]["remoteImageSources"]
         .as_array()

@@ -97,6 +97,9 @@ ApplicationWindow {
     // What an account lists for the current mailbox and tab: {box, query}, or null when the account has nothing for that tab
     // (a category its folders are not mapped to). "folder:NAME" (IMAP) goes through as is.
     function listSpec(acct) {
+        // A search looks at every message, read or not, whatever the tab: only a label or a folder on screen limits it
+        if (query !== "" && !mailbox.startsWith("label:"))
+            return { box: unified || mailbox === "unread" ? "inbox" : mailbox, query: query };
         let box = mailbox === "all" ? "inbox" : mailbox === "allunread" ? "unread" : mailbox.startsWith("label:") ? "archive" : mailbox;
         let q = query;
         if (mailbox.startsWith("label:")) {
@@ -1013,13 +1016,81 @@ ApplicationWindow {
     property string nextToken: ""
     property bool loadingMore: false
     property int autoPages: 0
-    // Search on IMAP: "quick" (headers of the mailbox shown), "full" (content of the whole account, merged after), or ""
-    property string searchPhase: ""
+    // Search on IMAP: the headers of every folder, from the local index. The content of the messages is slow to read (the
+    // server goes through all of them): only when asked for, its results then join the list.
+    // "" (not asked), "running" or "done"
+    property string contentSearch: ""
+    property int contentPending: 0
+    // Number of the content search, given to its requests as a negative generation: a refresh does not lose its answers
+    property int contentGen: 0
+    // The search it belongs to (account, mailbox, words)
+    property string contentOf: ""
+    // Next page of the content results, by account
+    property var contentTokens: ({})
+    function isImapAccount(acct) { const p = providerOf(acct); return p === "imap" || p === "outlook"; }
+    // The accounts of the list whose search only read the headers
+    readonly property var headerOnly: query === "" ? [] : accounts.filter(a => (unified || a.id === account) && isImapAccount(a.id)).map(a => a.id)
+    function sentQuery(acct, q) { return query !== "" && isImapAccount(acct) ? "scope:headers " + q : q; }
+    function forgetContent() { contentGen++; contentSearch = ""; contentPending = 0; contentTokens = ({}); }
+    function searchContent() {
+        if (headerOnly.length === 0 || contentSearch !== "") return;
+        forgetContent();
+        contentSearch = "running";
+        contentPending = headerOnly.length;
+        for (const id of headerOnly) { const sp = listSpec(id); Facteur.list(id, sp.box, sp.query, "", -contentGen); }
+    }
+    function onContentFound(acc, json) {
+        const r = JSON.parse(json);
+        // The next pages are only asked for once every account gave its first one
+        if (contentSearch === "done") loadingMore = false;
+        else if (--contentPending <= 0) contentSearch = "done";
+        const tokens = Object.assign({}, contentTokens);
+        delete tokens[acc];
+        if (r.error) notice = Facteur.tr("The search in the content was too slow: only the matches in the headers are shown");
+        else {
+            if (r.nextPageToken) tokens[acc] = r.nextPageToken;
+            addFound(r.messages, acc);
+        }
+        contentTokens = tokens;
+    }
+    // Next page of a search in the Inbox views, by account
+    property var searchTokens: ({})
+    function keepSearchToken(acc, token) {
+        const tokens = Object.assign({}, searchTokens);
+        delete tokens[acc];
+        if (query !== "" && token) tokens[acc] = token;
+        searchTokens = tokens;
+    }
+    // Search results that join the ones on screen: each at its place, newest first; a message already there (the same one
+    // can come from another folder) stays as it is
+    function addFound(list, acc) {
+        const known = new Set(), alike = new Set();
+        for (let i = 0; i < messages.count; i++) { const m = messages.get(i); known.add(m.id); alike.add(unifiedKey(m)); }
+        for (const m of list) {
+            const row = rowOf2(m, unified ? acc : "");
+            if ((listBar.unreadOnly && !m.unread) || known.has(row.id) || alike.has(unifiedKey(row))) continue;
+            let at = 0;
+            while (at < messages.count && (messages.get(at).id.startsWith("draft:") || messages.get(at).date >= row.date)) at++;
+            messages.insert(at, row);
+        }
+    }
+    readonly property bool moreBelow: nextToken !== "" || Object.keys(searchTokens).length > 0 || Object.keys(contentTokens).length > 0
     function loadMore() {
-        if (nextToken === "" || loading || loadingMore || account === "" || listError !== "")
+        if (loading || loadingMore || account === "" || listError !== "")
             return;
-        loadingMore = true;
-        Facteur.list(account, listBox(), listQuery(), nextToken, listGen);
+        const acc = Object.keys(contentTokens)[0], next = Object.keys(searchTokens)[0];
+        if (unified && query !== "" && next) {
+            loadingMore = true;
+            const sp = listSpec(next);
+            Facteur.list(next, sp.box, sentQuery(next, sp.query), searchTokens[next], listGen);
+        } else if (nextToken !== "") {
+            loadingMore = true;
+            Facteur.list(account, listBox(), sentQuery(account, listQuery()), nextToken, listGen);
+        } else if (query !== "" && contentSearch === "done" && acc) {
+            loadingMore = true;
+            const sp = listSpec(acc);
+            Facteur.list(acc, sp.box, sp.query, contentTokens[acc], -contentGen);
+        }
     }
     // Unread messages of each account's inbox ({accountId: count}), shown in the sidebar
     property var unreadCounts: ({})
@@ -1116,8 +1187,8 @@ ApplicationWindow {
             // Rows of the one-account list that was on screen a moment ago (no account on them) are not part of this list
             for (let i = messages.count - 1; i >= 0; i--)
                 if (messages.get(i).acct === "" && !messages.get(i).id.startsWith("draft:")) messages.remove(i);
-            // The account's messages that are no longer in its page leave
-            if (!cached) {
+            // The account's messages that are no longer in its page leave (not those found in the content)
+            if (!cached && contentSearch === "") {
                 const here = new Set(r.messages.map(m => acc + sep + m.id));
                 for (let i = messages.count - 1; i >= 0; i--)
                     if (messages.get(i).acct === acc && !here.has(messages.get(i).id)) messages.remove(i);
@@ -1127,7 +1198,7 @@ ApplicationWindow {
             for (let i = 0; i < messages.count; i++) { const m = messages.get(i); index[unifiedKey(m)] = i; known.add(m.id); }
             for (const m of r.messages) {
                 const id = acc + sep + m.id;
-                if ((listBar.unreadOnly || mailbox === "allunread") && !m.unread) continue;
+                if ((listBar.unreadOnly || (mailbox === "allunread" && query === "")) && !m.unread) continue;
                 if (known.has(id)) { const i = rowOf(id); if (i >= 0) updateRow(i, rowOf2(m, acc)); continue }
                 const row = { id: id, acct: acc, date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: win.senderOf(m), email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
                 const twin = index[unifiedKey(row)];
@@ -1158,11 +1229,15 @@ ApplicationWindow {
     property int listGen: 0
     function refresh() {
         listGen++;
+        // The same search again keeps what was found in the content (and a search still running); another list, or rows
+        // cleared since (the "unread only" filter), forgets it
+        const search = query === "" ? "" : JSON.stringify([unified ? "" : account, mailbox, query]);
+        if (search !== contentOf || (messages.count === 0 && contentSearch === "done")) forgetContent();
+        contentOf = search;
         // What the mailbox showed last time, at once; the server's answer replaces it
         if (unified) {
             nextToken = "";
             loadingMore = false;
-            searchPhase = "";
             checkedCount = 0;
             checkAnchor = -1;
             countUnread();
@@ -1171,6 +1246,7 @@ ApplicationWindow {
             unifiedAnswered = ({});
             unifiedError = "";
             unifiedPending = 0;
+            searchTokens = ({});
             // Nothing on screen yet: the pages kept from last time first (whole mailboxes at once), the answers follow
             if (messages.count === 0) {
                 for (const a of accounts) {
@@ -1183,7 +1259,7 @@ ApplicationWindow {
                 const sp = listSpec(a.id);
                 if (!sp) continue;
                 unifiedPending++;
-                Facteur.list(a.id, sp.box, sp.query, "", listGen);
+                Facteur.list(a.id, sp.box, sentQuery(a.id, sp.query), "", listGen);
             }
             if (unifiedPending === 0) { messages.clear(); loading = false; }
             return;
@@ -1206,7 +1282,6 @@ ApplicationWindow {
         nextToken = "";
         autoPages = 0;
         loadingMore = false;
-        searchPhase = "";
         checkedCount = 0;
         checkAnchor = -1;
         if (account === "")
@@ -1214,14 +1289,7 @@ ApplicationWindow {
         countUnread();
         loading = true;
         listError = "";
-        // IMAP: a quick pass in the mailbox shown (subject, sender, recipients), then the whole account and the content
-        if (query !== "" && isImap()) {
-            searchPhase = "quick";
-            Facteur.list(account, listBox(), "scope:headers " + listQuery(), "", listGen);
-        } else {
-            searchPhase = "";
-            Facteur.list(account, listBox(), listQuery(), "", listGen);
-        }
+        Facteur.list(account, listBox(), sentQuery(account, listQuery()), "", listGen);
     }
 
     function rowOf(id) {
@@ -1294,6 +1362,16 @@ ApplicationWindow {
         for (const a in groups) { actProgress(operation, 1); Facteur.act(a, operation, JSON.stringify(groups[a])); }
     }
 
+    // The messages next to the one shown are read ahead (not those with attachments, which can be large)
+    function readAround() {
+        const at = rowOf(selectedId);
+        if (at < 0) return;
+        for (const i of [at + 1, at - 1, at + 2]) {
+            if (i < 0 || i >= messages.count) continue;
+            const m = messages.get(i), ref = splitId(m.id);
+            if (!m.attach && !m.id.startsWith("draft:")) Facteur.readAhead(ref.acct, ref.id);
+        }
+    }
     function choose(id, quiet) {
         if (id.startsWith("draft:"))
             return;
@@ -1330,26 +1408,26 @@ ApplicationWindow {
             win.categoryCounts = next;
         }
         function onListed(acc, box, rawQry, json, generation) {
+            if (generation < 0) { if (-generation === win.contentGen) win.onContentFound(acc, json); return; }
             // The answer of a list asked before the last refresh (another mailbox, tab or filter) is not for this list
             if (generation !== win.listGen) return;
-            const quick = rawQry.startsWith("scope:headers ");
-            const qry = quick ? rawQry.slice(14) : rawQry;
+            const qry = rawQry.startsWith("scope:headers ") ? rawQry.slice(14) : rawQry;
             if (win.unified) {
                 const sp = win.listSpec(acc);
-                if (sp && box === sp.box && qry === sp.query) win.mergeUnified(acc, json);
+                if (!sp || box !== sp.box || qry !== sp.query) return;
+                const page = JSON.parse(json);
+                win.keepSearchToken(acc, page.nextPageToken);
+                // Pages are only asked for once every account answered
+                if (win.loadingMore) {
+                    win.loadingMore = false;
+                    if (page.error) win.notice = win.errorText(page.error); else win.addFound(page.messages, acc);
+                } else win.mergeUnified(acc, json);
                 return;
             }
             if (acc !== win.account || box !== win.listBox() || qry !== win.listQuery())
                 return;
             const r = JSON.parse(json);
-            // The slow pass of a search is merged after the quick one
-            const merge = !quick && win.searchPhase === "full";
-            if (merge) {
-                win.searchPhase = "";
-                // The full pass of a big account can take too long: the quick results stay, and the user is told
-                if (r.error) { win.notice = Facteur.tr("The full search was too slow: only the matches in the headers are shown"); return; }
-            }
-            const more = !merge && (r.append === true || (!!r.error && win.loadingMore));
+            const more = r.append === true || (!!r.error && win.loadingMore);
             if (more && !win.loadingMore)
                 return; // the answer of a list that was refreshed since
             win.loadingMore = false;
@@ -1359,35 +1437,31 @@ ApplicationWindow {
             }
             win.loading = false;
             // A plain refresh with rows on screen (the page kept from last time) updates them in place and fails quietly
-            const keep = !more && !merge && !quick && qry === "" && messages.count > 0;
+            const keep = !more && messages.count > 0 && (qry === "" || win.contentSearch !== "");
             if (r.error) {
                 if (keep) { win.notice = win.errorText(r.error); return }
-                if (!more && !merge) messages.clear();
+                if (!more) messages.clear();
                 win.listError = win.errorText(r.error);
                 return;
             }
-            if (!quick)
-                win.nextToken = r.nextPageToken || "";
-            if (keep) {
+            win.nextToken = r.nextPageToken || "";
+            if (win.contentSearch !== "") {
+                win.addFound(r.messages, acc);
+            } else if (keep) {
                 win.reconcile(r.messages);
             } else {
-                if (!more && !merge) messages.clear();
+                if (!more) messages.clear();
                 const known = new Set();
-                if (more || merge)
+                if (more)
                     for (let i = 0; i < messages.count; i++) known.add(messages.get(i).id);
                 win.appendMessages(r.messages, known);
             }
             win.showLocalDrafts();
             // "Unread only" filters the pages as they come: while few rows pass and more pages exist, fetch some more
             // (a few pages at most, so a mailbox without unread mail does not read everything)
-            if (!quick && listBar.unreadOnly && win.nextToken !== "" && messages.count < 25 && win.autoPages < 4) {
+            if (listBar.unreadOnly && win.nextToken !== "" && messages.count < 25 && win.autoPages < 4) {
                 win.autoPages++;
                 Qt.callLater(win.loadMore);
-            }
-            if (quick) {
-                // Now the full search: content, whole account; its results come after these
-                win.searchPhase = "full";
-                Facteur.list(acc, box, qry, "", win.listGen);
             }
         }
         // Menu of the fili-bar (fili-mail ctl action NAME)
@@ -1491,6 +1565,7 @@ ApplicationWindow {
             reader.attachments = r.message.nativeContent.attachments || [];
             reader.meeting = r.message.event || null;
             reader.loadingImages = false;
+            Qt.callLater(win.readAround);
         }
         function onConversationPrinted(error, notice) {
             win.flashText = error !== "" ? Facteur.tr("Not printed: %1").replace("%1", error) : notice;
@@ -1969,6 +2044,8 @@ ApplicationWindow {
                     onSearchRequested: win.openSearch()
                     searchQuery: win.query
                     searchBusy: win.busy
+                    contentSearch: win.headerOnly.length === 0 ? "none" : win.contentSearch
+                    onContentRequested: win.searchContent()
                     onSearchCleared: { searchInput.text = ""; win.query = ""; win.searchOpen = false }
                 }
                 Rectangle {
@@ -2132,9 +2209,9 @@ ApplicationWindow {
                 else if (win.actText !== "") parts.push(win.actText);
                 if (win.busy) parts.push(win.query !== "" ? Facteur.tr("Searching…") : Facteur.tr("Loading…"));
                 else if (win.listError === "") {
-                    if (win.searchPhase === "full") parts.push(Facteur.tr("Searching the content…"));
+                    if (win.contentSearch === "running") parts.push(Facteur.tr("Searching the content…"));
                     parts.push(Facteur.tr("%1 messages, %2 unread").replace("%1", messages.count).replace("%2", win.unreadTotal));
-                    if (win.nextToken !== "") parts.push(win.loadingMore ? Facteur.tr("Loading more…") : Facteur.tr("More below"));
+                    if (win.moreBelow) parts.push(win.loadingMore ? Facteur.tr("Loading more…") : Facteur.tr("More below"));
                 }
                 if (win.checkedCount > 0) parts.push(Facteur.tr("%1 selected").replace("%1", win.checkedCount));
                 return parts.join("  ·  ");

@@ -11,10 +11,13 @@ Rectangle {
     property string emptyText: ""
     // Nothing to show yet and the list is being fetched (or a search runs): a thin moving bar; a refresh behind rows is silent
     property bool loading: false
-    // The list is a search result: the words, and whether the slow pass is still running
+    // The list is a search result: the words, and whether it is still running
     property string searchQuery: ""
     property bool searchBusy: false
     signal searchCleared()
+    // Search in the content of the messages: "none" (the results already cover it), "" (can be asked for), "running", "done"
+    property string contentSearch: "none"
+    signal contentRequested()
     signal chosen(string id)
     // Right click on a row: its index and the pointer position in the window
     signal contextRequested(int index, real x, real y)
@@ -61,10 +64,11 @@ Rectangle {
         id: banner
         visible: list.searchQuery !== ""
         anchors { left: parent.left; right: parent.right; top: parent.top }
-        height: visible ? 30 : 0
+        readonly property bool content: list.contentSearch === "" || list.contentSearch === "running"
+        height: !visible ? 0 : content ? 60 : 30
         color: FiliTheme.alpha(FiliTheme.accentColor, 0.14)
         Text {
-            anchors { left: parent.left; leftMargin: FiliTheme.space2; right: bannerClear.left; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
+            anchors { left: parent.left; leftMargin: FiliTheme.space2; right: bannerClear.left; rightMargin: FiliTheme.space2; verticalCenter: bannerClear.verticalCenter }
             elide: Text.ElideRight
             textFormat: Text.PlainText
             font.family: FiliTheme.font
@@ -76,10 +80,21 @@ Rectangle {
             id: bannerClear
             name: "x"
             tip: Facteur.tr("Clear search")
-            anchors { right: parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
+            anchors { right: parent.right; rightMargin: FiliTheme.space2; top: parent.top; topMargin: 3 }
             height: 24
             width: 24
             onClicked: list.searchCleared()
+        }
+        // Second line: only the subjects and the people were searched; the text of the messages takes longer.
+        FiliButton {
+            visible: banner.content
+            anchors { left: parent.left; leftMargin: FiliTheme.space2; bottom: parent.bottom; bottomMargin: FiliTheme.space1 }
+            width: Math.min(implicitWidth, banner.width - 2 * FiliTheme.space2)
+            clip: true
+            primary: enabledState
+            enabledState: list.contentSearch === ""
+            label: list.contentSearch === "running" ? Facteur.tr("Searching the content…") : Facteur.tr("Search the content too")
+            onClicked: list.contentRequested()
         }
         Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: FiliTheme.borderWidth; color: FiliTheme.alpha(FiliTheme.accentColor, 0.5) }
     }

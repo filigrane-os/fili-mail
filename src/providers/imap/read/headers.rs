@@ -16,7 +16,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
 /// A gap larger than this is filled in the background, the search of that moment going to the server.
-const INLINE_MAX: usize = 400;
+pub(super) const INLINE_MAX: usize = 400;
+/// The same for all the folders of one search of the account together.
+pub(super) const INLINE_TOTAL: usize = 1000;
 /// UIDs per FETCH: they are listed one by one, and a server refuses an argument over 4096 bytes.
 const BATCH: usize = 300;
 /// More than this many UIDs still missing after a fill: the index is not trusted for this answer.
@@ -28,6 +30,16 @@ pub(super) struct Row {
     subject: String,
     sender: String,
     recipients: String,
+}
+
+impl Row {
+    /// The same for the copies of one message in several folders
+    fn key(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        (&self.subject, &self.sender, &self.recipients).hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -175,7 +187,10 @@ fn open() -> Result<rusqlite::Connection> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS hdr(account TEXT NOT NULL, folder TEXT NOT NULL, validity INTEGER NOT NULL,
             uid INTEGER NOT NULL, subject TEXT NOT NULL, sender TEXT NOT NULL, recipients TEXT NOT NULL,
-            PRIMARY KEY(account, folder, uid)) WITHOUT ROWID;",
+            PRIMARY KEY(account, folder, uid)) WITHOUT ROWID;
+         CREATE TABLE IF NOT EXISTS dates(account TEXT NOT NULL, folder TEXT NOT NULL, validity INTEGER NOT NULL,
+            uidnext INTEGER NOT NULL, messages INTEGER NOT NULL, packed BLOB NOT NULL,
+            PRIMARY KEY(account, folder));",
     )
     .map_err(|_| "cache_unavailable")?;
     Ok(db)
@@ -249,6 +264,89 @@ fn prune(account: &str, folder: &str, gone: &[u32]) -> Result<()> {
     tx.commit().map_err(failed)
 }
 
+/// Arrival dates as kept on disk: 4 bytes of UID and 8 of date for each message, one row per folder.
+fn pack_dates(dates: &BTreeMap<u32, i64>) -> Vec<u8> {
+    dates
+        .iter()
+        .flat_map(|(uid, date)| {
+            let mut entry = [0; 12];
+            entry[..4].copy_from_slice(&uid.to_le_bytes());
+            entry[4..].copy_from_slice(&date.to_le_bytes());
+            entry
+        })
+        .collect()
+}
+
+/// None when the blob is not whole (then the dates are read from the server again).
+fn unpack_dates(packed: &[u8]) -> Option<BTreeMap<u32, i64>> {
+    let (entries, rest) = packed.as_chunks::<12>();
+    rest.is_empty().then(|| {
+        entries
+            .iter()
+            .map(|e| {
+                let (uid, date) = e.split_at(4);
+                (
+                    u32::from_le_bytes(uid.try_into().unwrap_or_default()),
+                    i64::from_le_bytes(date.try_into().unwrap_or_default()),
+                )
+            })
+            .collect()
+    })
+}
+
+/// The dates of a folder and its (UIDVALIDITY, UIDNEXT, EXISTS) when they were read.
+pub(super) fn load_dates(
+    account: &str,
+    folder: &str,
+    validity: u64,
+) -> Option<((u64, u64, u64), BTreeMap<u32, i64>)> {
+    let (next, messages, packed): (i64, i64, Vec<u8>) = open()
+        .ok()?
+        .query_row(
+            "SELECT uidnext, messages, packed FROM dates WHERE account = ?1 AND folder = ?2 AND validity = ?3",
+            rusqlite::params![account, folder, validity.cast_signed()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok()?;
+    let state = (validity, next.cast_unsigned(), messages.cast_unsigned());
+    Some((state, unpack_dates(&packed)?))
+}
+
+/// The UIDVALIDITY of a folder when it was last listed.
+pub(super) fn known_validity(account: &str, folder: &str) -> Option<u64> {
+    open()
+        .ok()?
+        .query_row(
+            "SELECT validity FROM dates WHERE account = ?1 AND folder = ?2",
+            rusqlite::params![account, folder],
+            |r| r.get::<_, i64>(0),
+        )
+        .ok()
+        .map(i64::cast_unsigned)
+}
+
+pub(super) fn store_dates(
+    account: &str,
+    folder: &str,
+    state: (u64, u64, u64),
+    dates: &BTreeMap<u32, i64>,
+) -> Result<()> {
+    open()?
+        .execute(
+            "INSERT OR REPLACE INTO dates VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                account,
+                folder,
+                state.0.cast_signed(),
+                state.1.cast_signed(),
+                state.2.cast_signed(),
+                pack_dates(dates)
+            ],
+        )
+        .map(|_| ())
+        .map_err(|_| "cache_unavailable")
+}
+
 fn parse_fetched(data: &[u8]) -> Result<Vec<Row>> {
     let mut rows = Vec::new();
     for row in nodes(data)? {
@@ -301,17 +399,21 @@ async fn fill(p: &Value, folder: &str, validity: u64, missing: &[u32]) -> Result
     Ok(())
 }
 
+/// Folders are filled in the background one after the other: a search of the account can start many at once.
+static BACKGROUND: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 static FILLING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 
 /// Answers a quick search from the index: the UIDs of `snapshot` (the folder as the server lists it now) matching
-/// `criteria`, or None when the index cannot answer and the server must.
+/// `criteria`, each with what tells it apart from another message, or None when the index cannot answer and the server
+/// must. `inline`: how many missing headers may still be read before answering; what is read here is taken from it.
 pub(super) async fn search(
     p: &Value,
     folder: &str,
     validity: u64,
     snapshot: &[u32],
     criteria: &str,
-) -> Option<Vec<u32>> {
+    inline: &mut usize,
+) -> Option<Vec<(u32, u64)>> {
     let terms = parse_criteria(criteria)?;
     let account = p["accountId"].as_str()?.to_owned();
     let known = {
@@ -339,13 +441,14 @@ pub(super) async fn search(
     }
     let mut rows: HashMap<u32, Row> = known.into_iter().map(|r| (r.uid, r)).collect();
     if !missing.is_empty() {
-        let blocking = missing.len() <= INLINE_MAX
+        let blocking = missing.len() <= INLINE_MAX.min(*inline)
             || std::env::var("FILI_MAIL_INDEX").is_ok_and(|v| v == "wait");
         if !blocking {
             let marker = format!("{account}\u{0}{folder}");
             if FILLING.lock().ok()?.insert(marker.clone()) {
                 let (p, folder) = (p.clone(), folder.to_owned());
                 tokio::spawn(async move {
+                    let _turn = BACKGROUND.acquire().await;
                     let _ = fill(&p, &folder, validity, &missing).await;
                     if let Ok(mut filling) = FILLING.lock() {
                         filling.remove(&marker);
@@ -354,6 +457,7 @@ pub(super) async fn search(
             }
             return None;
         }
+        *inline = inline.saturating_sub(missing.len());
         fill(p, folder, validity, &missing).await.ok()?;
         let (account, folder) = (account.clone(), folder.to_owned());
         let again = tokio::task::spawn_blocking(move || load(&account, &folder, validity))
@@ -370,11 +474,11 @@ pub(super) async fn search(
             return None;
         }
     }
-    let mut found: Vec<u32> = snapshot
+    let mut found: Vec<(u32, u64)> = snapshot
         .iter()
         .filter_map(|uid| rows.get(uid))
         .filter(|row| matches_row(row, &terms))
-        .map(|row| row.uid)
+        .map(|row| (row.uid, row.key()))
         .collect();
     found.sort_unstable_by(|a, b| b.cmp(a));
     Some(found)
@@ -383,6 +487,15 @@ pub(super) async fn search(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dates_come_back_as_they_were_kept() {
+        let dates = BTreeMap::from([(1, 0), (7, -5), (u32::MAX, 1_798_000_000_000)]);
+        let packed = pack_dates(&dates);
+        assert_eq!(unpack_dates(&packed), Some(dates));
+        assert_eq!(unpack_dates(&packed[1..]), None);
+        assert_eq!(unpack_dates(&[]), Some(BTreeMap::new()));
+    }
 
     #[test]
     fn criteria_written_by_the_quick_search_are_read_back() {

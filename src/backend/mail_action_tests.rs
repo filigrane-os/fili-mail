@@ -328,7 +328,7 @@ async fn mail_action_cache_invalidation_requires_confirmed_success() {
         )
         .unwrap();
         let before = fixture_tree(&fixture.root);
-        let (_peer, session) = Peer::start(scenario, true).await;
+        let (peer, session) = Peer::start(scenario, true).await;
         let result = session
             .dispatch(
                 "mail.act",
@@ -341,14 +341,16 @@ async fn mail_action_cache_invalidation_requires_confirmed_success() {
             assert_eq!(fixture_tree(&fixture.root), before);
         } else {
             assert_eq!(result["succeededIds"], json!(["e1"]));
-            assert_eq!(
-                crate::cache::call(
-                    "cache.resourceRead",
-                    &json!({"accountId":ACCOUNT,"id":"e1"})
-                )
-                .unwrap(),
-                Value::Null
-            );
+            // The server is gone: only the message kept on disk can answer, and only to a reader that accepts it
+            drop(peer);
+            let open = |request: &str, cached: bool| {
+                let params = json!({"accountId":ACCOUNT,"id":"e1","requestId":request,
+                    "cacheOnly":false,"cached":cached,"now":0,"options":{}});
+                let session = &session;
+                async move { session.dispatch("reader.open", &params).await }
+            };
+            assert!(open("kept", true).await.unwrap()["nativeContent"].is_object());
+            assert!(open("fresh", false).await.is_err());
             assert_eq!(
                 crate::cache::call("cache.storeRead", &json!({"accountId":ACCOUNT})).unwrap()["queries"],
                 json!({})

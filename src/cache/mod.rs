@@ -52,6 +52,30 @@ fn cache_home() -> Result<PathBuf> {
     Ok(crate::platform::dirs::AppDirs::discover()?.cache)
 }
 
+/// Clears what was derived from the messages of an account, and keeps the messages themselves.
+pub(crate) fn clear_bodies(account: &str) -> Result<()> {
+    let root = cache_home()?;
+    let _lock = OPERATIONS.lock().map_err(|_| "cache_unavailable")?;
+    clear_kinds(&root, &account_name(account)?, &["bodies"])
+}
+fn clear_kinds(root: &Path, account: &str, kinds: &[&str]) -> Result<()> {
+    // Validate every disposable store before deleting any account data.
+    let mut stores = Vec::new();
+    for kind in kinds {
+        if let Some(dir) = directories(root, &["fili-mail", kind, account], false)? {
+            let files = entries(&dir)?;
+            stores.push((dir, files));
+        }
+    }
+    for (dir, files) in stores {
+        for (_, name) in files {
+            unlink(&dir, &name)?;
+        }
+        sync_dir(&dir)?;
+    }
+    Ok(())
+}
+
 fn field<'a>(params: &'a Value, key: &str) -> Result<&'a str> {
     let text = params
         .get(key)
@@ -182,20 +206,7 @@ fn call_at(root: &Path, method: &str, params: &Value) -> Result<Value> {
     }
     let account = account_name(field(params, "accountId")?)?;
     if method == "cache.bodyClear" {
-        // Validate both disposable stores before deleting any account data.
-        let mut stores = Vec::new();
-        for kind in ["bodies", "resources"] {
-            if let Some(dir) = directories(root, &["fili-mail", kind, &account], false)? {
-                let files = entries(&dir)?;
-                stores.push((dir, files));
-            }
-        }
-        for (dir, files) in stores {
-            for (_, name) in files {
-                unlink(&dir, &name)?;
-            }
-            sync_dir(&dir)?;
-        }
+        clear_kinds(root, &account, &["bodies", "resources"])?;
         return Ok(json!({"cleared":true}));
     }
     let Some(dir) = directory(root, &account, false)? else {

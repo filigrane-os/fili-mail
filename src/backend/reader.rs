@@ -159,8 +159,9 @@ fn put_part_data(part: &mut Value, attachment_id: &str, data: &str, depth: usize
 }
 impl Session {
     /// Gmail: fetch the bytes of the (few, small) embedded images so that `cid:` sources can become pictures.
-    /// A failure leaves the image out; the message still reads.
-    async fn fetch_inline_images(&self, account: &str, id: &str, resource: &mut Value) {
+    /// A failure leaves the image out; the message still reads. True when the resource changed.
+    async fn fetch_inline_images(&self, account: &str, id: &str, resource: &mut Value) -> bool {
+        let mut changed = false;
         let mut missing = Vec::new();
         message::content::inline_images_missing(&resource["payload"], 0, &mut missing);
         for attachment in missing {
@@ -176,8 +177,46 @@ impl Session {
             };
             if let Some(data) = answer["data"].as_str() {
                 put_part_data(&mut resource["payload"], &attachment, data, 0);
+                changed = true;
             }
         }
+        changed
+    }
+    /// The message kept on disk, for the providers whose ids name one message for good.
+    async fn stored_resource(&self, account: &str, id: &str, provider: &str) -> Option<Value> {
+        if !matches!(provider, "gmail" | "jmap" | "imap" | "outlook") {
+            return None;
+        }
+        let resource = cache::resource::read(account, id).await.ok()??;
+        if matches!(provider, "imap" | "outlook") {
+            let (account, id) = (account.to_owned(), id.to_owned());
+            return tokio::task::spawn_blocking(move || {
+                crate::providers::imap::still_names(&account, &id, &resource).then_some(resource)
+            })
+            .await
+            .ok()?;
+        }
+        Some(resource)
+    }
+    /// Reads a message ahead: opening it then needs no server. Nothing to do when it is on the disk already.
+    pub async fn read_ahead(&self, account: &str, id: &str) -> Result<(), &'static str> {
+        static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+        let _slot = SLOTS.acquire().await.map_err(|_| "session_failed")?;
+        let account = account.to_lowercase();
+        let provider = registered(&account).await?;
+        if !matches!(provider.as_str(), "gmail" | "jmap" | "imap" | "outlook")
+            || self
+                .stored_resource(&account, id, &provider)
+                .await
+                .is_some()
+        {
+            return Ok(());
+        }
+        let mut resource = self.fetch_resource(&account, id).await?;
+        if provider == "gmail" {
+            self.fetch_inline_images(&account, id, &mut resource).await;
+        }
+        cache::resource::put(&account, id, &resource).await
     }
     /// Internal full-resource read shared with AI context; never an IPC result.
     pub(crate) async fn fetch_resource(
@@ -311,6 +350,8 @@ impl Session {
             .get("cacheOnly")
             .and_then(Value::as_bool)
             .ok_or("invalid_params")?;
+        // The disk first, the server when the message is not there; its flags are then those of the day it was read
+        let cached = params["cached"] == true;
         let job = Job {
             live: Arc::new(Mutex::new(true)),
             cancelled: Arc::new(Notify::new()),
@@ -343,9 +384,17 @@ impl Session {
         };
         let operation = async {
             // Gmail gives embedded images as attachment ids only; the other providers send the bytes with the message
-            let is_gmail = registered(&account).await? == "gmail";
+            let provider = registered(&account).await?;
+            let is_gmail = provider == "gmail";
             job.current()?;
-            let resource = if cache_only {
+            let mut stored = None;
+            if cached && !cache_only {
+                stored = self.stored_resource(&account, &id, &provider).await;
+            }
+            let from_disk = stored.is_some();
+            let resource = if from_disk {
+                stored
+            } else if cache_only {
                 cache::resource::read(&account, &id).await?
             } else {
                 Some(self.fetch_resource(&account, &id).await?)
@@ -354,15 +403,20 @@ impl Session {
             let Some(resource) = resource else {
                 return Ok(Value::Null);
             };
-            if !cache_only {
+            if !cache_only && !from_disk {
                 // Persistence failure does not discard a valid live read. Guarded
                 // writes cannot land after an explicit reader cancellation.
                 let _ =
                     cache::resource::put_guarded(&account, &id, &resource, job.live.clone()).await;
             }
             let mut resource = resource;
-            if !cache_only && is_gmail {
-                self.fetch_inline_images(&account, &id, &mut resource).await;
+            if !cache_only
+                && is_gmail
+                && self.fetch_inline_images(&account, &id, &mut resource).await
+            {
+                // With its pictures now (when they fit): the next opening does not ask for them again
+                let _ =
+                    cache::resource::put_guarded(&account, &id, &resource, job.live.clone()).await;
             }
             let renders = self.renders.clone();
             let store = self.reader.clone();
