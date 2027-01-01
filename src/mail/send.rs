@@ -166,6 +166,34 @@ fn attachment(input: &super::AttachmentInput, total: &mut usize) -> Result<Value
     )
 }
 
+/// A picture shown in the message: an attachment that says its type, under a Content-ID the HTML refers to.
+fn inline_image(cid: &str, input: &super::AttachmentInput, total: &mut usize) -> Result<Value> {
+    if cid.is_empty()
+        || cid.len() > 200
+        || !cid
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"@._-".contains(&c))
+    {
+        return Err("invalid_params");
+    }
+    let mime = match input
+        .name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        _ => return Err("mail_send_attachment_name"),
+    };
+    let mut part = attachment(input, total)?;
+    part["mimeType"] = json!(mime);
+    part["cid"] = json!(cid);
+    Ok(part)
+}
+
 pub(crate) fn prepare(request: &SendRequest, aliases: &Value) -> Result<Prepared> {
     prepare_as(request, aliases, false)
 }
@@ -181,7 +209,7 @@ pub(crate) fn prepare_as(request: &SendRequest, aliases: &Value, draft: bool) ->
     {
         return Err("mail_send_invalid_body");
     }
-    if request.attachments.len() > MAX_ATTACHMENTS {
+    if request.attachments.len() + request.inline.len() > MAX_ATTACHMENTS {
         return Err("mail_send_attachment_limit");
     }
     let mut seen = HashSet::new();
@@ -248,9 +276,14 @@ pub(crate) fn prepare_as(request: &SendRequest, aliases: &Value, draft: bool) ->
         .iter()
         .map(|input| attachment(input, &mut total))
         .collect::<Result<Vec<_>>>()?;
+    let inline = request
+        .inline
+        .iter()
+        .map(|(cid, input)| inline_image(cid, input, &mut total))
+        .collect::<Result<Vec<_>>>()?;
     let mut prepared = Prepared {
         account: request.account.clone(),
-        fields: json!({"from":email,"fromName":name,"to":to.join(", "),"cc":cc.join(", "),"bcc":bcc.join(", "),"subject":request.subject,"body":request.body,"bodyHtml":request.html,"attachments":attachments,"inReplyTo":request.in_reply_to,"references":request.references}),
+        fields: json!({"from":email,"fromName":name,"to":to.join(", "),"cc":cc.join(", "),"bcc":bcc.join(", "),"subject":request.subject,"body":request.body,"bodyHtml":request.html,"attachments":attachments,"inline":inline,"inReplyTo":request.in_reply_to,"references":request.references}),
         preview: json!({"dryRun":true,"executed":false,"accountId":request.account.id,"from":display(email,name),"to":to,"cc":cc,"bcc":bcc,"subject":request.subject,"body":request.body,"attachments":attachments.iter().map(|file|json!({"name":file["filename"],"size":file["size"]})).collect::<Vec<_>>()}),
     };
     if !request.draft_id.is_empty() {

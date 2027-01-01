@@ -53,10 +53,14 @@ pub fn run() -> i32 {
     QGuiApplication::set_desktop_file_name(&QString::from("fili-mail"));
     // The application object exists and no engine has loaded yet
     html::register();
+    fili_ui::init_editor();
     let mut engine = QQmlApplicationEngine::new();
-    if let Some(engine) = engine.as_mut() {
+    if let Some(mut engine) = engine.as_mut() {
         // Development (`make run`): the QML is read from the source folders instead of the binary, so a change of a .qml file
-        // needs no build. FILI_QML_DIR holds Main.qml.
+        // needs no build. FILI_QML_DIR holds Main.qml, FILI_UI_QML the kit.
+        if let Ok(dir) = std::env::var("FILI_UI_QML") {
+            engine.as_mut().add_import_path(&QString::from(&dir));
+        }
         match std::env::var("FILI_QML_DIR") {
             Ok(dir) => engine.load(&QUrl::from(&format!("file://{dir}/Main.qml"))),
             Err(_) => engine.load(&QUrl::from("qrc:/qt/qml/Fili/Mail/qml/Main.qml")),

@@ -1,6 +1,6 @@
 // New message, reply or forward: a card at the bottom right of the window (the message list stays visible behind it),
 // as mail clients do. Header with minimise, expand and close; From, To (with Cc / Bcc shown on demand), Subject,
-// body written as rich text (HTML, the default) or as plain text (switchable), attached files, and a footer with discard, attach and Send.
+// body written as blocks (Carnet's editor, sent as HTML and text; the default) or as plain text (switchable), attached files, and a footer with discard, attach and Send.
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -31,7 +31,7 @@ Rectangle {
     signal tabChosen(string key)
     signal tabClosed(string key)
     signal newRequested()
-    onCurrentChanged: if (current && !minimized) Qt.callLater(() => { if (to.text === "") to.forceActiveFocus(); else body.forceActiveFocus() })
+    onCurrentChanged: if (current && !minimized) Qt.callLater(() => { if (to.text === "") to.forceActiveFocus(); else focusBody() })
     property bool expanded: false
     // The draft kept on this computer as it is typed; the time of the last copy ("" while there is none)
     property string savedAt: ""
@@ -40,8 +40,11 @@ Rectangle {
     property bool generated: false
     property bool showCc: false
     property bool showBcc: false
-    // The body is edited as rich text (what you see is what is sent: text + HTML alternatives); false: plain text only
+    // What is seen is what is sent, as HTML and as text; false: plain text only
     property bool html: true
+    // The text is made of blocks (Markdown, FiliBlockEditor). Only a draft begun before that editor, in HTML, is still in `body`
+    property bool blocks: true
+    readonly property bool rich: html && !blocks
     function escapeHtml(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     function paragraphs(t) {
         return t.replace(/^\n+|\n+$/g, "").split(/\n{2,}/).filter(p => p.trim() !== "").map(p => "<p>" + escapeHtml(p).replace(/\n/g, "<br>\n") + "</p>").join("\n");
@@ -74,6 +77,8 @@ Rectangle {
     property string quoteHeader: ""
     property string quoteText: ""
     property string quoteHtml: ""
+    // A forwarded message is passed on as it is, not quoted line by line
+    property bool forwarded: false
     property bool quoteShown: false
     readonly property bool hasQuote: quoteText !== "" || quoteHtml !== ""
     // The quoted message as HTML (its own page when it has one, else its text in paragraphs)
@@ -90,31 +95,63 @@ Rectangle {
         const f = fields();
         delete f.files;
         delete f.serverDraft;
+        delete f.markdown;
         f.draftId = serverDraft;
+        if (blocks) {
+            // The pictures of the text go with it, those of the draft's own folder only
+            const out = exported();
+            f.body = out.text;
+            f.html = out.html;
+            f.inline = out.inline;
+        }
         if (!hasQuote) return f;
+        if (forwarded) {
+            f.body = f.body.replace(/\s+$/, "") + "\n\n" + quoteHeader + "\n\n" + quoteText;
+            if (html)
+                f.html = withBlock(f.html, "<div><br></div><div>" + escapeHtml(quoteHeader).replace(/\n/g, "<br>") + "</div><div><br></div><div>" + quoteBodyHtml() + "</div>");
+            return f;
+        }
         // Three empty lines between what was written and the quotation
         f.body = f.body.replace(/\s+$/, "") + "\n\n\n\n" + quoteHeader + "\n" + quotedText(quoteText);
         if (html) {
             const block = "<div><br></div>".repeat(3) + "<div>" + escapeHtml(quoteHeader) + "</div><blockquote style=\"margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex\">" + quoteBodyHtml() + "</blockquote>";
-            const end = f.html.lastIndexOf("</body>");
-            f.html = end >= 0 ? f.html.slice(0, end) + block + f.html.slice(end) : f.html + block;
+            f.html = withBlock(f.html, block);
         }
         return f;
     }
+    function withBlock(page, block) {
+        const end = page.lastIndexOf("</body>");
+        return end >= 0 ? page.slice(0, end) + block + page.slice(end) : page + block;
+    }
+    function exported() { return JSON.parse(Facteur.draftExport(draftKey, editor.text())) }
     // The typed text, whatever the mode
-    function plainBody() { return html ? body.getText(0, body.length).replace(/[\u2028\u2029]/g, "\n") : body.text }
+    function plainBody() { return blocks ? exported().text : html ? body.getText(0, body.length).replace(/[\u2028\u2029]/g, "\n") : body.text }
     // The editor's HTML without its own font choices (family, size): the reader's defaults apply
     function cleanHtml(h) {
         return h.replace(/font-family:[^;"]*;\s*/g, "").replace(/font-size:[^;"]*;\s*/g, "").replace(/font-weight:400;\s*/g, "").replace(/font-style:normal;\s*/g, "");
     }
-    // Switching keeps what was typed (the formatting is lost going to plain text)
+    // Switching keeps what was typed. The formatting and the pictures are lost going to plain text, and found again coming
+    // back when that text was not touched
+    property var formatted: null
     function setHtml(on) {
         if (on === html) return;
         const plain = plainBody();
+        if (on) {
+            editor.openText(formatted && formatted.text === plain ? formatted.markdown : FiliMarkdown.fromPlain(plain));
+            body.text = "";
+        } else {
+            formatted = blocks ? { text: plain, markdown: editor.text() } : null;
+            html = false;
+            body.text = plain;
+        }
+        blocks = on;
         html = on;
-        body.text = on ? textToHtml(plain) : plain;
-        body.forceActiveFocus();
+        focusBody();
         changed();
+    }
+    function focusBody() {
+        if (blocks) { editor.forceActiveFocus(); editor.focusBlock(0, 0) }
+        else body.forceActiveFocus();
     }
     // Bold, italic, underline on the selection (or on what is typed next)
     function toggleFormat(prop) {
@@ -124,14 +161,24 @@ Rectangle {
         body.cursorSelection.font = Qt.font(next);
         body.forceActiveFocus();
     }
+    // Pictures in the text ("": the clipboard's): copies in the folder of the draft, shown where they were asked for
+    function addPictures(paths, ticket) { Facteur.addPicture(draftKey, paths.join("\n"), ticket) }
+    Connections {
+        target: Facteur
+        function onPictureAdded(key, ticket, markdown, error) {
+            if (key !== compose.draftKey) return;
+            if (error === "") { editor.insertAt(ticket, markdown); compose.error = "" }
+            else compose.error = error === "too_large" ? Facteur.tr("This picture is too large for a message.") : Facteur.tr("This picture cannot be put in the text.");
+        }
+    }
+    function localPath(url) { const u = url.toString(); return u.startsWith("file://") ? decodeURIComponent(u.slice(7)) : "" }
     function align(a) { body.cursorSelection.alignment = a; body.forceActiveFocus() }
     // Local regular files only: a folder or a web link (a drag from a browser) is refused and said so
     function addFiles(urls) {
         const next = files.slice();
         let refused = false;
         for (const u of urls) {
-            const url = u.toString();
-            const path = url.startsWith("file://") ? decodeURIComponent(url.slice(7)) : "";
+            const path = localPath(u);
             if (path === "" || !Facteur.attachable(path))
                 refused = true;
             else if (!next.some(f => f.path === path))
@@ -206,11 +253,11 @@ Rectangle {
     Timer { id: uploadDelay; interval: 800; onTriggered: if (!compose.busy) compose.uploadWanted() }
 
     function fields() {
-        return { to: to.text, cc: cc.text, bcc: bcc.text, subject: subject.text, body: plainBody(), html: html ? cleanHtml(body.text) : "", textMode: !html, quoteHeader: quoteHeader, quoteText: quoteText, quoteHtml: quoteHtml, inReplyTo: inReplyTo, references: references, files: files, serverDraft: serverDraft };
+        return { to: to.text, cc: cc.text, bcc: bcc.text, subject: subject.text, body: plainBody(), markdown: blocks ? editor.text() : "", html: rich ? cleanHtml(body.text) : "", textMode: !html, forwarded: forwarded, quoteHeader: quoteHeader, quoteText: quoteText, quoteHtml: quoteHtml, inReplyTo: inReplyTo, references: references, files: files, serverDraft: serverDraft };
     }
     // Nothing typed: no draft to keep
     function isEmpty() {
-        return to.text.trim() === "" && cc.text.trim() === "" && bcc.text.trim() === "" && subject.text.trim() === "" && plainBody().trim() === "" && files.length === 0;
+        return to.text.trim() === "" && cc.text.trim() === "" && bcc.text.trim() === "" && subject.text.trim() === "" && (blocks ? editor.text() : plainBody()).trim() === "" && files.length === 0;
     }
     function changed() { if (loaded) { generated = false; savedAt = ""; keep.restart() } }
     Timer { id: keep; interval: 1500; onTriggered: if (!compose.busy) compose.edited(compose.fields()) }
@@ -229,9 +276,14 @@ Rectangle {
         quoteHeader = draft.quoteHeader || "";
         quoteText = draft.quoteText || "";
         quoteHtml = draft.quoteHtml || "";
-        quoteShown = false;
+        forwarded = draft.forwarded === true;
+        quoteShown = forwarded;
+        formatted = null;
         html = !draft.textMode;
-        body.text = !html ? (draft.body || "") : (draft.html || textToHtml(draft.body || ""));
+        blocks = html && (!!draft.markdown || !draft.html);
+        // The text of a link or of another program is put in as words, never read as Markdown
+        editor.openText(!blocks ? "" : draft.markdown || FiliMarkdown.fromPlain(draft.body || ""));
+        body.text = blocks ? "" : html ? draft.html : (draft.body || "");
         inReplyTo = draft.inReplyTo || "";
         references = draft.references || "";
         files = draft.files || [];
@@ -240,7 +292,7 @@ Rectangle {
         error = "";
         loaded = true;
         if (focus === false) return;
-        if (to.text === "") to.forceActiveFocus(); else { body.forceActiveFocus(); body.cursorPosition = 0 }
+        if (to.text === "") to.forceActiveFocus(); else { focusBody(); body.cursorPosition = 0 }
     }
     function submit() {
         if (busy) return;
@@ -390,7 +442,7 @@ Rectangle {
         }
         Line { id: cc; recipient: true; visible: compose.showCc; placeholderText: Facteur.tr("Cc"); KeyNavigation.tab: compose.showBcc ? bcc : subject }
         Line { id: bcc; recipient: true; visible: compose.showBcc; placeholderText: Facteur.tr("Bcc"); KeyNavigation.tab: subject }
-        Line { id: subject; placeholderText: Facteur.tr("Subject"); KeyNavigation.tab: body }
+        Line { id: subject; placeholderText: Facteur.tr("Subject"); Keys.onTabPressed: compose.focusBody() }
     }
 
     // Suggestions under the field being typed in
@@ -432,10 +484,10 @@ Rectangle {
         }
     }
 
-    // Formatting bar (rich text mode)
+    // Formatting bar of a draft begun in HTML (the block editor has its own, over the selection)
     Row {
         id: fmtBar
-        visible: compose.html && !compose.minimized
+        visible: compose.rich && !compose.minimized
         anchors { left: parent.left; top: form.bottom; leftMargin: FiliTheme.margin; topMargin: FiliTheme.space1 }
         height: visible ? 24 : 0
         spacing: 2
@@ -447,18 +499,129 @@ Rectangle {
         FiliButton { label: "↔"; onClicked: compose.align(Qt.AlignHCenter) }
         FiliButton { label: "→"; onClicked: compose.align(Qt.AlignRight) }
     }
-    Shortcut { sequence: "Ctrl+B"; enabled: compose.current && !compose.minimized && compose.html; onActivated: compose.toggleFormat("bold") }
-    Shortcut { sequence: "Ctrl+I"; enabled: compose.current && !compose.minimized && compose.html; onActivated: compose.toggleFormat("italic") }
-    Shortcut { sequence: "Ctrl+U"; enabled: compose.current && !compose.minimized && compose.html; onActivated: compose.toggleFormat("underline") }
+    Shortcut { sequence: "Ctrl+B"; enabled: compose.current && !compose.minimized && compose.rich; onActivated: compose.toggleFormat("bold") }
+    Shortcut { sequence: "Ctrl+I"; enabled: compose.current && !compose.minimized && compose.rich; onActivated: compose.toggleFormat("italic") }
+    Shortcut { sequence: "Ctrl+U"; enabled: compose.current && !compose.minimized && compose.rich; onActivated: compose.toggleFormat("underline") }
+
+    // The message answered or forwarded: a "…" button, which opens it below what is typed
+    component Quote: Column {
+        id: quoteBox
+        // The part of it on screen: where the view starts in it, and the height of the view
+        property real viewTop: 0
+        property real viewHeight: 0
+        visible: compose.hasQuote
+        spacing: FiliTheme.space2
+        Rectangle {
+            width: 32
+            height: 20
+            radius: FiliTheme.radiusControl
+            color: dots.pressed ? FiliTheme.surfaceActive : dots.containsMouse ? FiliTheme.surfaceHover : "transparent"
+            border.width: FiliTheme.borderWidth
+            border.color: FiliTheme.border
+            FiliIcon { anchors.centerIn: parent; name: "more"; size: 14; color: FiliTheme.textSecondary }
+            MouseArea { id: dots; anchors.fill: parent; hoverEnabled: true; onClicked: compose.quoteShown = !compose.quoteShown }
+            ToolTip.visible: dots.containsMouse
+            ToolTip.text: Facteur.tr("Show the quoted message")
+        }
+        Text {
+            visible: compose.quoteShown
+            width: parent.width
+            text: compose.quoteHeader
+            wrapMode: Text.Wrap
+            font.family: FiliTheme.font
+            font.pixelSize: FiliTheme.size
+            color: FiliTheme.textSecondary
+        }
+        // Quotation: bar on the left, the original page on paper (senders choose their colors for a white page)
+        Item {
+            id: quote
+            visible: compose.quoteShown
+            width: parent.width
+            height: visible ? (compose.quoteHtml !== "" ? page.contentHeight + 2 * FiliTheme.space2 : plain.implicitHeight + 2 * FiliTheme.space2) : 0
+            Rectangle { id: bar; width: 3; height: parent.height; radius: 1; color: FiliTheme.border }
+            Rectangle {
+                id: paper
+                anchors { left: bar.right; leftMargin: FiliTheme.space2; right: parent.right }
+                height: parent.height
+                radius: FiliTheme.radiusControl
+                color: compose.quoteHtml !== "" ? "#ffffff" : "transparent"
+                clip: true
+                // Only the visible slice of the page is drawn: the view follows the scroll
+                readonly property real sliceTop: Math.max(0, Math.min(page.contentHeight, quoteBox.viewTop - quote.y - FiliTheme.space2))
+                HtmlView {
+                    id: page
+                    visible: compose.quoteHtml !== ""
+                    x: FiliTheme.space2
+                    y: FiliTheme.space2 + paper.sliceTop
+                    width: parent.width - 2 * FiliTheme.space2
+                    height: Math.max(1, Math.min(quoteBox.viewHeight, page.contentHeight - paper.sliceTop))
+                    viewportY: paper.sliceTop
+                    html: compose.quoteShown ? compose.quoteHtml : ""
+                    fontFamily: FiliTheme.font
+                    fontSize: FiliTheme.size
+                    onLinkActivated: url => Qt.openUrlExternally(url)
+                }
+                Text {
+                    id: plain
+                    visible: compose.quoteHtml === ""
+                    x: FiliTheme.space2
+                    y: FiliTheme.space2
+                    width: parent.width - 2 * FiliTheme.space2
+                    text: compose.quoteText
+                    wrapMode: Text.Wrap
+                    font.family: FiliTheme.font
+                    font.pixelSize: FiliTheme.size
+                    color: FiliTheme.textSecondary
+                }
+            }
+        }
+    }
 
     // Body
+    FiliBlockEditor {
+        id: editor
+        visible: compose.blocks && !compose.minimized
+        enabled: !compose.busy
+        anchors { left: parent.left; right: parent.right; top: form.bottom; bottom: chips.visible ? chips.top : footer.top; topMargin: FiliTheme.space1; bottomMargin: FiliTheme.space2 }
+        clip: true
+        showTitle: false
+        inForm: true
+        importsFiles: true
+        resolveFile: target => Facteur.draftPicture(compose.draftKey, target)
+        inserts: [{ id: "picture", label: Facteur.tr("Picture"), hint: "" }]
+        onInsertRequested: (what, urls, ticket) => {
+            if (what === "picture") { pictures.ticket = ticket; pictures.open() }
+            else if (what === "clipboard-image") compose.addPictures([], ticket);
+            else {
+                // Files pasted: pictures go in the text, the others are attached
+                const shown = u => /\.(png|jpe?g|webp|gif)$/i.test(u);
+                const pasted = urls.filter(shown), others = urls.filter(u => !shown(u));
+                if (pasted.length > 0) compose.addPictures(pasted.map(compose.localPath), ticket);
+                if (others.length > 0) compose.addFiles(others);
+            }
+        }
+        onEdited: compose.changed()
+        onLeaving: direction => (direction < 0 ? subject : to).forceActiveFocus()
+        under: compose.blocks && compose.hasQuote ? quoteUnder : null
+    }
+    Component {
+        id: quoteUnder
+        Quote { viewTop: -editor.underTop; viewHeight: editor.height }
+    }
+    FileDialog {
+        id: pictures
+        property int ticket: 0
+        title: Facteur.tr("Put a picture in the text")
+        nameFilters: [Facteur.tr("Pictures") + " (*.png *.jpg *.jpeg *.webp *.gif)"]
+        onAccepted: compose.addPictures([compose.localPath(selectedFile)], ticket)
+    }
     Flickable {
         id: bodyScroll
-        visible: !compose.minimized
+        visible: !compose.blocks && !compose.minimized
         anchors { left: parent.left; right: parent.right; top: fmtBar.visible ? fmtBar.bottom : form.bottom; bottom: chips.visible ? chips.top : footer.top; leftMargin: FiliTheme.margin; rightMargin: FiliTheme.margin; topMargin: FiliTheme.space2; bottomMargin: FiliTheme.space2 }
         clip: true
         contentWidth: width
-        contentHeight: Math.max(height, body.height + quoteBox.height + FiliTheme.space2)
+        contentHeight: Math.max(height, body.height + quoted.height + FiliTheme.space2)
         boundsBehavior: Flickable.StopAtBounds
         KineticScroll {}
         // The caret stays in view while typing
@@ -469,7 +632,7 @@ Rectangle {
         TextArea {
             id: body
             width: bodyScroll.width - 14
-            // The minimum leaves room for the "…" button only: using quoteBox.height would loop (the quotation's page is placed from body.height)
+            // The minimum leaves room for the "…" button only: using the quotation's height would loop (the quotation's page is placed from body.height)
             height: Math.max(implicitHeight, bodyScroll.height - (compose.hasQuote ? 20 + FiliTheme.space2 : 0) - FiliTheme.space2)
             enabled: !compose.busy
             wrapMode: TextEdit.Wrap
@@ -486,83 +649,18 @@ Rectangle {
             KeyNavigation.priority: KeyNavigation.BeforeItem
             KeyNavigation.tab: to
         }
-        // The message answered: a "…" button, which opens it below what is typed
-        Column {
-            id: quoteBox
-            visible: compose.hasQuote
+        Quote {
+            id: quoted
             y: body.height + FiliTheme.space2
             width: bodyScroll.width - 14
             height: visible ? implicitHeight : 0
-            spacing: FiliTheme.space2
-            Rectangle {
-                width: 32
-                height: 20
-                radius: FiliTheme.radiusControl
-                color: dots.pressed ? FiliTheme.surfaceActive : dots.containsMouse ? FiliTheme.surfaceHover : "transparent"
-                border.width: FiliTheme.borderWidth
-                border.color: FiliTheme.border
-                FiliIcon { anchors.centerIn: parent; name: "more"; size: 14; color: FiliTheme.textSecondary }
-                MouseArea { id: dots; anchors.fill: parent; hoverEnabled: true; onClicked: compose.quoteShown = !compose.quoteShown }
-                ToolTip.visible: dots.containsMouse
-                ToolTip.text: Facteur.tr("Show the quoted message")
-            }
-            Text {
-                visible: compose.quoteShown
-                width: parent.width
-                text: compose.quoteHeader
-                wrapMode: Text.Wrap
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.size
-                color: FiliTheme.textSecondary
-            }
-            // Quotation: bar on the left, the original page on paper (senders choose their colors for a white page)
-            Item {
-                id: quote
-                visible: compose.quoteShown
-                width: parent.width
-                height: visible ? (compose.quoteHtml !== "" ? page.contentHeight + 2 * FiliTheme.space2 : plain.implicitHeight + 2 * FiliTheme.space2) : 0
-                Rectangle { id: bar; width: 3; height: parent.height; radius: 1; color: FiliTheme.border }
-                Rectangle {
-                    id: paper
-                    anchors { left: bar.right; leftMargin: FiliTheme.space2; right: parent.right }
-                    height: parent.height
-                    radius: FiliTheme.radiusControl
-                    color: compose.quoteHtml !== "" ? "#ffffff" : "transparent"
-                    clip: true
-                    // Only the visible slice of the page is drawn: the view follows the scroll
-                    readonly property real sliceTop: Math.max(0, Math.min(page.contentHeight, bodyScroll.contentY - quoteBox.y - quote.y - FiliTheme.space2))
-                    HtmlView {
-                        id: page
-                        visible: compose.quoteHtml !== ""
-                        x: FiliTheme.space2
-                        y: FiliTheme.space2 + paper.sliceTop
-                        width: parent.width - 2 * FiliTheme.space2
-                        height: Math.max(1, Math.min(bodyScroll.height, page.contentHeight - paper.sliceTop))
-                        viewportY: paper.sliceTop
-                        html: compose.quoteShown ? compose.quoteHtml : ""
-                        fontFamily: FiliTheme.font
-                        fontSize: FiliTheme.size
-                        onLinkActivated: url => Qt.openUrlExternally(url)
-                    }
-                    Text {
-                        id: plain
-                        visible: compose.quoteHtml === ""
-                        x: FiliTheme.space2
-                        y: FiliTheme.space2
-                        width: parent.width - 2 * FiliTheme.space2
-                        text: compose.quoteText
-                        wrapMode: Text.Wrap
-                        font.family: FiliTheme.font
-                        font.pixelSize: FiliTheme.size
-                        color: FiliTheme.textSecondary
-                    }
-                }
-            }
+            viewTop: bodyScroll.contentY - y
+            viewHeight: bodyScroll.height
         }
     }
     FiliScrollBar {
         flick: bodyScroll
-        visible: needed && !compose.minimized
+        visible: needed && !compose.blocks && !compose.minimized
         anchors { top: bodyScroll.top; bottom: bodyScroll.bottom; right: bodyScroll.right }
     }
 

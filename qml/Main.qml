@@ -651,8 +651,11 @@ ApplicationWindow {
             const s = reader.summary;
             draft = {
                 subject: /^fwd?:/i.test(s.subject) ? s.subject : "Fwd: " + s.subject,
-                body: "\n\n" + Facteur.tr("---------- Forwarded message ----------") + "\n" + Facteur.tr("From: %1").replace("%1", sender())
-                    + "\n" + Facteur.tr("Date: %1").replace("%1", s.fullTime) + "\n" + Facteur.tr("Subject: %1").replace("%1", s.subject) + "\n\n" + reader.body
+                forwarded: true,
+                quoteHeader: Facteur.tr("---------- Forwarded message ----------") + "\n" + Facteur.tr("From: %1").replace("%1", sender())
+                    + "\n" + Facteur.tr("Date: %1").replace("%1", s.fullTime) + "\n" + Facteur.tr("Subject: %1").replace("%1", s.subject),
+                quoteText: reader.body,
+                quoteHtml: reader.html
             };
         }
         if (kind === "reply" || kind === "replyall") {
@@ -760,7 +763,7 @@ ApplicationWindow {
             }
         }
         // The latest one with some text first
-        const written = d => (d.body || "").trim() !== "" ? 1 : 0;
+        const written = d => (d.markdown || d.body || "").trim() !== "" ? 1 : 0;
         const kept = localDrafts().filter(d => d.account === acc && d.inReplyTo === messageId && pendingIndex(d.key) < 0)
             .sort((a, b) => written(b) - written(a) || b.savedAt - a.savedAt)[0];
         if (!kept) return false;
@@ -813,7 +816,8 @@ ApplicationWindow {
         }
         if (i >= 0) draftModel.remove(i);
         if (activeDraft === key) activeDraft = draftModel.count > 0 ? draftModel.get(draftModel.count - 1).key : "";
-        if (forget) Facteur.deleteDraft(key);
+        // Thrown away, or nothing of it was kept: its pictures go too
+        if (forget || !localDrafts().some(d => d.key === key)) Facteur.deleteDraft(key);
         showLocalDrafts();
     }
     function leaveDraft(key, acc, card) {
@@ -824,8 +828,9 @@ ApplicationWindow {
         closeDraft(key, false);
     }
     function keepDraft(key, acc, fields) {
-        const empty = !(fields.to.trim() || fields.cc.trim() || fields.bcc.trim() || fields.subject.trim() || fields.body.trim() || fields.files.length);
-        if (empty) Facteur.deleteDraft(key);
+        const empty = !(fields.to.trim() || fields.cc.trim() || fields.bcc.trim() || fields.subject.trim() || (fields.markdown || fields.body).trim() || fields.files.length);
+        // Its card may still be open, and Undo bring a picture back: the folder of the pictures goes with the card (closeDraft)
+        if (empty) Facteur.clearDraft(key);
         else Facteur.saveDraft(key, JSON.stringify(Object.assign({ key: key, account: acc, savedAt: Date.now() }, fields)));
         showLocalDrafts();
     }

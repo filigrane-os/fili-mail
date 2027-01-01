@@ -21,6 +21,7 @@ Required when touching message HTML, images, direction or outgoing MIME.
 - Direction belongs to content, not interface mirroring. Leave Qt's natural paragraph direction and `Text.ElideRight` behavior alone when correct; use `undefined` to restore natural horizontal alignment.
 - Ask `Direction.resolveSubject`, not `resolve`, for subjects: Latin reply prefixes otherwise override Arabic/Persian text.
 - Qt honors `dir`, not CSS `direction`; `promoteDirection` translates it. Base direction and physical stylesheet sides must agree (`baseDirectionAttribute`) or list markers can disappear. A sender's explicit element direction overrides the base default.
+- A message written with the block editor has the plain text first, then its HTML with the styles in the tags; the pictures of the text are `multipart/related` parts under their Content-ID. HEY takes no such parts: they leave as files.
 - Outgoing right-to-left plain text gains a minimal HTML alternative: escaped text, preserved line breaks, `dir` on the body, no styling. Keep the unchanged plain part first. Left-to-right mail stays plain; calendar RSVPs keep exactly plain/calendar alternatives.
 - `nestedBoundary` prefixes its tag so an inner delimiter cannot begin with the outer boundary and confuse multipart splitting.
 - Qt ignores `dir` on table cells and their wrapping divs; retain natural first-strong-character resolution there.

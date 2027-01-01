@@ -834,6 +834,33 @@ mod tests {
         );
     }
 
+    fn synthetic_request(
+        provider: crate::mail::Provider,
+        from: &str,
+        body: &str,
+    ) -> crate::mail::SendRequest {
+        crate::mail::SendRequest {
+            account: crate::mail::Account {
+                id: format!("{}:me@example.org", provider.id()),
+                provider,
+            },
+            from: from.into(),
+            to: vec!["recipient@example.org".into()],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Synthetic preview".into(),
+            body: body.into(),
+            html: String::new(),
+            attachments: vec![],
+            inline: Vec::new(),
+            execute: false,
+            send_id: None,
+            draft_id: String::new(),
+            in_reply_to: String::new(),
+            references: String::new(),
+        }
+    }
+
     #[test]
     fn configured_sender_names_cannot_change_the_mime_envelope() {
         use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -854,25 +881,7 @@ mod tests {
                 let rows = configured_identities(&json!({"email":"me@example.org","senderName":name,
                     "imap":{"aliases":[{"email":"alias@example.org","displayName":"Alias \"名\" \\","isDefault":false}]}})).unwrap();
                 for from in ["me@example.org", "alias@example.org"] {
-                    let request = crate::mail::SendRequest {
-                        account: crate::mail::Account {
-                            id: format!("{}:me@example.org", provider.id()),
-                            provider,
-                        },
-                        from: from.into(),
-                        to: vec!["recipient@example.org".into()],
-                        cc: vec![],
-                        bcc: vec![],
-                        subject: "Synthetic preview".into(),
-                        body: "Line one\nLine two\n".into(),
-                        html: String::new(),
-                        attachments: vec![],
-                        execute: false,
-                        send_id: None,
-                        draft_id: String::new(),
-                        in_reply_to: String::new(),
-                        references: String::new(),
-                    };
+                    let request = synthetic_request(provider, from, "Line one\nLine two\n");
                     let prepared = crate::mail::send::prepare(&request, &rows).unwrap();
                     assert_eq!(prepared.preview()["executed"], false);
                     assert_eq!(prepared.preview()["to"], json!(["recipient@example.org"]));
@@ -914,25 +923,7 @@ mod tests {
             ] {
                 let rows = configured_identities(&json!({"email":"me@example.org","senderName":"Safe",
                     "imap":{"aliases":[{"email":"alias@example.org","displayName":name,"isDefault":true}]}})).unwrap();
-                let request = crate::mail::SendRequest {
-                    account: crate::mail::Account {
-                        id: format!("{}:me@example.org", provider.id()),
-                        provider,
-                    },
-                    from: "alias@example.org".into(),
-                    to: vec!["recipient@example.org".into()],
-                    cc: vec![],
-                    bcc: vec![],
-                    subject: "Synthetic preview".into(),
-                    body: "Body".into(),
-                    html: String::new(),
-                    attachments: vec![],
-                    execute: false,
-                    send_id: None,
-                    draft_id: String::new(),
-                    in_reply_to: String::new(),
-                    references: String::new(),
-                };
+                let request = synthetic_request(provider, "alias@example.org", "Body");
                 assert!(
                     crate::mail::send::prepare(&request, &rows).is_err(),
                     "{name:?}"

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Messages are written with the block editor of Carnet: "/" opens the list of blocks (headings, lists, quotes, tables, columns...), Markdown works as it is typed, and a selection shows its formatting bar. It replaces the former bar; underlining and the alignment buttons are gone, the alignment of a block is in its menu.
+- Pictures in the text: pasted, or chosen from "/". A HEY account sends them as attached files.
+- A forwarded message is shown under the text and sent as it was received, its layout included.
+- "Text" still sends plain text only. Going back to "HTML" finds the formatting again when the text was not changed.
+- A draft already written in HTML with an earlier version opens in the former editor.
+
 ## 1.24.0
 
 - A search on an IMAP account (Proton Bridge included) answers at once: the subjects, senders and recipients of every folder come from the local index, in every view. A message kept under several labels is shown once.
