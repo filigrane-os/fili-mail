@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.24.0
+
+- A search on an IMAP account (Proton Bridge included) answers at once: the subjects, senders and recipients of every folder come from the local index, in every view. A message kept under several labels is shown once.
+- The text of the messages is searched only when asked for, with "Search the content too" above the results: it takes long on a server that has no index.
+- A search started from "Unread", or from a category tab, covers all the messages, and no longer hides those already read.
+- Several words are looked for one by one; quotes keep a phrase together ("job offer").
+- More results load while scrolling the search of the "All" and "Unread" views.
+- Messages open from the disk when they were read before or fetched ahead: the server was asked for the whole message at every click, and any action (marking as read included) emptied what was kept. The messages next to the one shown are fetched ahead.
+- The first list of a large IMAP folder no longer reads every date again after a start.
+
 ## 1.23.1
 
 - Large attachments leave from IMAP accounts (Proton Bridge included): up to 20 MB of files, where a message was refused as `message_too_large` from about 11.5 MB. Such a message can be read back too.

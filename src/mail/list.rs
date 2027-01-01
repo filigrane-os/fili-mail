@@ -52,7 +52,7 @@ pub(crate) async fn list_with(
     adapter: &impl ListAdapter,
 ) -> Result<Value, &'static str> {
     let provider_mailbox = provider_mailbox(&request).ok_or("mail_mailbox_unavailable")?;
-    // "scope:headers TEXT": the quick first pass of a search (subject, sender, recipients only), IMAP
+    // "scope:headers TEXT": the quick search (subject, sender, recipients only), IMAP
     let (quick, typed) = match request.query.strip_prefix("scope:headers ") {
         Some(rest) => (true, rest),
         None => (false, request.query.as_str()),
@@ -73,18 +73,22 @@ pub(crate) async fn list_with(
             .ok_or("mail_mailbox_unavailable")?
             .to_owned()
     } else {
-        // Without a named folder the quick pass stays in the mailbox shown: scanning the whole account is what is slow
+        // Without a named folder the quick pass covers the whole account, from the local index ("headers:"). Spam and
+        // the trash are not part of it: shown, they are searched on their own.
         match (
             request.folder.is_empty(),
             header_query.strip_prefix("search:"),
         ) {
-            (true, Some(criteria)) => match crate::providers::domain::mailbox_query(
-                request.account.provider.id(),
-                &provider_mailbox,
-            ) {
-                Some(mailbox) => format!("{mailbox} {criteria}"),
-                None => header_query,
-            },
+            (true, Some(criteria)) if matches!(request.mailbox, Mailbox::Spam | Mailbox::Trash) => {
+                match crate::providers::domain::mailbox_query(
+                    request.account.provider.id(),
+                    &provider_mailbox,
+                ) {
+                    Some(mailbox) => format!("{mailbox} {criteria}"),
+                    None => header_query,
+                }
+            }
+            (true, Some(criteria)) => format!("headers:{criteria}"),
             _ => header_query,
         }
     };

@@ -326,6 +326,7 @@ pub(crate) async fn read_with(
                 "id":request.id,
                 "requestId":request_id(),
                 "cacheOnly":false,
+                "cached":request.images["cached"] == true,
                 "now":now(),
                 "options":{
                     "allowRemoteImages":request.images["allowRemoteImages"] == true,

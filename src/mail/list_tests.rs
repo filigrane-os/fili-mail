@@ -206,6 +206,38 @@ async fn list_rejects_raw_provider_resources_in_place_of_summaries() {
 }
 
 #[tokio::test]
+async fn a_quick_imap_search_covers_the_account_except_from_spam_and_the_trash() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let words = r#"OR SUBJECT "orbital" OR FROM "orbital" TO "orbital""#;
+    for (mailbox, folder, expected) in [
+        (Mailbox::Inbox, "", format!("headers:{words}")),
+        (Mailbox::Unread, "", format!("headers:{words}")),
+        (Mailbox::Sent, "", format!("headers:{words}")),
+        (Mailbox::Trash, "", format!("folder:\\Trash {words}")),
+        (Mailbox::Spam, "", format!("folder:\\Junk {words}")),
+        (Mailbox::Inbox, "Work", format!("folder:\"Work\" {words}")),
+    ] {
+        list_with(
+            ListRequest {
+                account: account(Provider::Imap),
+                mailbox,
+                query: "scope:headers orbital".into(),
+                limit: 25,
+                page_token: String::new(),
+                folder: folder.into(),
+            },
+            &recording_adapter(
+                seen.clone(),
+                json!({"ids":["one"],"messages":[message("one")],"nextPageToken":"","estimate":1}),
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen.lock().unwrap().last().unwrap()["query"], expected);
+    }
+}
+
+#[tokio::test]
 async fn an_imap_folder_is_listed_by_name_with_the_search_as_criteria() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     for (query, expected) in [

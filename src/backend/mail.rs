@@ -530,10 +530,11 @@ impl Session {
         if let Ok(mut renders) = self.renders.lock() {
             renders.invalidate(account, None);
         }
+        // The messages kept on disk stay: an action changes flags, labels or folders, never what a message says, and those
+        // who read them from the disk do not take their flags from it
+        let account = account.to_owned();
         let _ = tokio::task::spawn_blocking(move || {
-            for method in ["cache.resourceClear", "cache.bodyClear"] {
-                let _ = crate::cache::call(method, &params);
-            }
+            let _ = crate::cache::clear_bodies(&account);
         })
         .await;
     }

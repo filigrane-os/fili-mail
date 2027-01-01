@@ -490,15 +490,17 @@ fn page(
 /// arrival date of each UID. A date never changes, and the same triple means the same set of UIDs (mail only arrives
 /// with a higher UIDNEXT and leaves by lowering EXISTS), so a list can skip reading 17 000 dates again.
 struct FolderDates {
-    state: (u64, u64, u64),
+    state: FolderState,
     dates: BTreeMap<u32, i64>,
 }
+/// What SELECT says of a folder: (UIDVALIDITY, UIDNEXT, EXISTS).
+type FolderState = (u64, u64, u64);
 static FOLDER_DATES: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, FolderDates>>,
 > = std::sync::LazyLock::new(Default::default);
 
 /// (UIDVALIDITY, UIDNEXT, EXISTS) from a SELECT answer; None when the server leaves one out (then nothing is reused).
-fn select_state(data: &[u8]) -> Option<(u64, u64, u64)> {
+fn select_state(data: &[u8]) -> Option<FolderState> {
     let text = String::from_utf8_lossy(data);
     let after = |marker: &str| -> Option<u64> {
         let rest = &text[text.find(marker)? + marker.len()..];
@@ -519,21 +521,186 @@ fn select_state(data: &[u8]) -> Option<(u64, u64, u64)> {
     Some((after("[UIDVALIDITY ")?, after("[UIDNEXT ")?, exists))
 }
 
+/// Whether a message kept on disk is still the one this id names: its folder has the UIDVALIDITY it was read with, as of
+/// the last list of the folder. Blocking (reads the local index).
+pub(crate) fn still_names(account: &str, id: &str, resource: &Value) -> bool {
+    let Ok((_, folder)) = message_id(id) else {
+        return false;
+    };
+    same_folder(resource, headers::known_validity(account, &folder))
+}
+fn same_folder(resource: &Value, known: Option<u64>) -> bool {
+    resource["uidValidity"]
+        .as_u64()
+        .is_some_and(|kept| known == Some(kept))
+}
+
+/// Takes the dates kept on disk when this process has none for the folder yet.
+async fn recall_dates(p: &Value, folder: &str, cache_key: &str, validity: u64) {
+    if FOLDER_DATES
+        .lock()
+        .map_or(true, |cache| cache.contains_key(cache_key))
+    {
+        return;
+    }
+    let Some(account) = p["accountId"].as_str().map(str::to_owned) else {
+        return;
+    };
+    let folder = folder.to_owned();
+    if let Ok(Some((state, dates))) =
+        tokio::task::spawn_blocking(move || headers::load_dates(&account, &folder, validity)).await
+        && let Ok(mut cache) = FOLDER_DATES.lock()
+    {
+        cache
+            .entry(cache_key.to_owned())
+            .or_insert(FolderDates { state, dates });
+    }
+}
+/// What a scan of one folder found.
+#[derive(Default)]
+struct Scan {
+    found: Vec<u32>,
+    /// Arrival date of every message of the folder
+    dates: BTreeMap<u32, i64>,
+    /// What tells two messages apart (subject, sender, recipients), for the matches the local index gave
+    keys: std::collections::HashMap<u32, u64>,
+}
+/// The messages of the selected folder matching `criteria` (all of them when empty), with the folder's arrival dates.
+/// UID order is not arrival order (notably during Proton Bridge imports).
+/// No UID window is a settled newest prefix: collect dates before paging.
+/// `inline`: how many missing headers this request may still read before answering.
 // one linear sequence of steps; splitting it would scatter the flow
 #[allow(clippy::too_many_lines)]
+async fn scan(
+    w: &mut Wire,
+    p: &Value,
+    folder: &str,
+    selected: &[u8],
+    criteria: &str,
+    ceiling: Option<u32>,
+    inline: &mut usize,
+) -> Result<Scan> {
+    let state = select_state(selected);
+    let cache_key = format!("{}\u{0}{}", p["accountId"], folder);
+    if let Some(state) = state {
+        recall_dates(p, folder, &cache_key, state.0).await;
+    }
+    // Keep the compact, response-limited UID snapshot. Batches of snapshot
+    // UIDs bound the larger date responses without walking gaps in sparse
+    // UIDs or relying on sequence numbers that move when mail is expunged.
+    // Same folder state as when the dates were read: nothing to ask. Same UIDVALIDITY: the dates already known stay.
+    let (same, known) = match (state, FOLDER_DATES.lock().ok()) {
+        (Some(state), Some(cache)) => {
+            match cache.get(&cache_key).filter(|c| c.state.0 == state.0) {
+                Some(c) => (c.state == state, c.dates.clone()),
+                None => (false, BTreeMap::new()),
+            }
+        }
+        _ => (false, BTreeMap::new()),
+    };
+    let mut snapshot: Vec<u32> = if same {
+        known.keys().copied().collect()
+    } else {
+        fetched_dates(&command(w, "UID FETCH 1:* (UID)").await?)?
+            .into_keys()
+            .collect()
+    };
+    let unknown: Vec<u32> = snapshot
+        .iter()
+        .copied()
+        .filter(|uid| !known.contains_key(uid))
+        .collect();
+    let mut dates: BTreeMap<u32, i64> = known
+        .into_iter()
+        .filter(|(uid, _)| snapshot.binary_search(uid).is_ok())
+        .collect();
+    for window in unknown.chunks(4096) {
+        // Name the batch by its first and last UID, never as a list: 1795
+        // four-digit UIDs make a 9 KB argument, which Stalwart refuses with
+        // `BAD [PARSE] Argument exceeds maximum length of 4096 bytes` and
+        // other servers answer by closing the connection. The range adds
+        // no message: the batch is a contiguous slice of the sorted
+        // snapshot and new mail only ever gets a higher UID, so any other
+        // UID it spans was expunged or never assigned.
+        let (first, last) = (window[0], window[window.len() - 1]);
+        let set = if first == last {
+            first.to_string()
+        } else {
+            format!("{first}:{last}")
+        };
+        let fetched =
+            fetched_dates(&command(w, &format!("UID FETCH {set} (UID INTERNALDATE)")).await?)?;
+        // Ignore unsolicited updates outside this batch (including arrivals
+        // after the snapshot), and drop messages expunged before this fetch.
+        dates.extend(
+            fetched
+                .into_iter()
+                .filter(|(uid, _)| window.binary_search(uid).is_ok()),
+        );
+    }
+    snapshot.retain(|uid| dates.contains_key(uid));
+    if let (Some(state), Ok(mut cache)) = (state, FOLDER_DATES.lock()) {
+        cache.insert(
+            cache_key.clone(),
+            FolderDates {
+                state,
+                dates: dates.clone(),
+            },
+        );
+    }
+    if let (Some(state), false, Some(account)) = (state, same, p["accountId"].as_str()) {
+        // For the next process: reading 16 000 dates again takes seconds
+        let (account, folder, dates) = (account.to_owned(), folder.to_owned(), dates.clone());
+        let _ = tokio::task::spawn_blocking(move || {
+            headers::store_dates(&account, &folder, state, &dates)
+        })
+        .await;
+    }
+    if let Some(ceiling) = ceiling {
+        snapshot.retain(|uid| *uid <= ceiling);
+    }
+    if criteria.is_empty() {
+        return Ok(Scan {
+            found: snapshot,
+            dates,
+            ..Scan::default()
+        });
+    }
+    // A quick header search is answered by the local index when it can (Proton Bridge scans every message).
+    if let Some((validity, _, _)) = state
+        && let Some(found) = headers::search(p, folder, validity, &snapshot, criteria, inline).await
+    {
+        return Ok(Scan {
+            found: found.iter().map(|(uid, _)| *uid).collect(),
+            dates,
+            keys: found.into_iter().collect(),
+        });
+    }
+    let mut matches = Vec::new();
+    for window in snapshot.chunks(4096).rev() {
+        let first = window[0];
+        let last = *window.last().unwrap();
+        matches.extend(search_uids(
+            &command(w, &format!("UID SEARCH UID {first}:{last} {criteria}")).await?,
+        )?);
+    }
+    Ok(Scan {
+        found: matches,
+        dates,
+        ..Scan::default()
+    })
+}
 async fn list(w: &mut Wire, p: &Value, boxes: &Mailboxes) -> Result<Value> {
-    let limit = p["limit"].as_u64().unwrap_or(25).clamp(1, 100) as usize;
-    let offset = p["pageToken"]
+    let (limit, offset) = page_bounds(p);
+    if let Some(criteria) = p["query"]
         .as_str()
-        .unwrap_or("")
-        .parse::<usize>()
-        .unwrap_or(0)
-        .min(10_000_000);
+        .and_then(|query| query.strip_prefix("headers:"))
+    {
+        return list_everywhere(w, p, boxes, criteria).await;
+    }
     let (folder, criteria) = query(p["query"].as_str().unwrap_or(""))?;
     let folder = resolve(boxes, &folder)?;
     let selected = command(w, &format!("SELECT {}", quote(&folder)?)).await?;
-    let state = select_state(&selected);
-    let cache_key = format!("{}\u{0}{}", p["accountId"], folder);
     let mut found = Vec::new();
     let mut ceiling = None;
     if let Some(token) = p["continuation"].as_str() {
@@ -569,100 +736,131 @@ async fn list(w: &mut Wire, p: &Value, boxes: &Mailboxes) -> Result<Value> {
                 .ok_or("invalid_params")?,
         );
     }
-    // UID order is not arrival order (notably during Proton Bridge imports).
-    // No UID window is a settled newest prefix: collect dates before paging.
-    let scan = async {
-        // Keep the compact, response-limited UID snapshot. Batches of snapshot
-        // UIDs bound the larger date responses without walking gaps in sparse
-        // UIDs or relying on sequence numbers that move when mail is expunged.
-        // Same folder state as when the dates were read: nothing to ask. Same UIDVALIDITY: the dates already known stay.
-        let (same, known) = match (state, FOLDER_DATES.lock().ok()) {
-            (Some(state), Some(cache)) => {
-                match cache.get(&cache_key).filter(|c| c.state.0 == state.0) {
-                    Some(c) => (c.state == state, c.dates.clone()),
-                    None => (false, BTreeMap::new()),
-                }
-            }
-            _ => (false, BTreeMap::new()),
-        };
-        let mut snapshot: Vec<u32> = if same {
-            known.keys().copied().collect()
-        } else {
-            fetched_dates(&command(w, "UID FETCH 1:* (UID)").await?)?
-                .into_keys()
-                .collect()
-        };
-        let unknown: Vec<u32> = snapshot
-            .iter()
-            .copied()
-            .filter(|uid| !known.contains_key(uid))
-            .collect();
-        let mut dates: BTreeMap<u32, i64> = known
-            .into_iter()
-            .filter(|(uid, _)| snapshot.binary_search(uid).is_ok())
-            .collect();
-        for window in unknown.chunks(4096) {
-            // Name the batch by its first and last UID, never as a list: 1795
-            // four-digit UIDs make a 9 KB argument, which Stalwart refuses with
-            // `BAD [PARSE] Argument exceeds maximum length of 4096 bytes` and
-            // other servers answer by closing the connection. The range adds
-            // no message: the batch is a contiguous slice of the sorted
-            // snapshot and new mail only ever gets a higher UID, so any other
-            // UID it spans was expunged or never assigned.
-            let (first, last) = (window[0], window[window.len() - 1]);
-            let set = if first == last {
-                first.to_string()
-            } else {
-                format!("{first}:{last}")
-            };
-            let fetched =
-                fetched_dates(&command(w, &format!("UID FETCH {set} (UID INTERNALDATE)")).await?)?;
-            // Ignore unsolicited updates outside this batch (including arrivals
-            // after the snapshot), and drop messages expunged before this fetch.
-            dates.extend(
-                fetched
-                    .into_iter()
-                    .filter(|(uid, _)| window.binary_search(uid).is_ok()),
-            );
-        }
-        snapshot.retain(|uid| dates.contains_key(uid));
-        if let (Some(state), Ok(mut cache)) = (state, FOLDER_DATES.lock()) {
-            cache.insert(
-                cache_key.clone(),
-                FolderDates {
-                    state,
-                    dates: dates.clone(),
-                },
-            );
-        }
-        if let Some(ceiling) = ceiling {
-            snapshot.retain(|uid| *uid <= ceiling);
-        }
-        if criteria.is_empty() {
-            return Ok::<_, &'static str>((snapshot, dates));
-        }
-        // A quick header search is answered by the local index when it can (Proton Bridge scans every message).
-        if let Some((validity, _, _)) = state
-            && let Some(found) = headers::search(p, &folder, validity, &snapshot, &criteria).await
-        {
-            return Ok((found, dates));
-        }
-        let mut matches = Vec::new();
-        for window in snapshot.chunks(4096).rev() {
-            let first = window[0];
-            let last = *window.last().unwrap();
-            matches.extend(search_uids(
-                &command(w, &format!("UID SEARCH UID {first}:{last} {criteria}")).await?,
-            )?);
-        }
-        Ok((matches, dates))
-    }
-    .await;
-    let (mut matches, dates) = scan?;
+    let mut inline = headers::INLINE_MAX;
+    let Scan {
+        found: mut matches,
+        dates,
+        ..
+    } = scan(w, p, &folder, &selected, &criteria, ceiling, &mut inline).await?;
     found.append(&mut matches);
     // Ignore continuation UIDs that were expunged since their snapshot.
     found.retain(|uid| dates.contains_key(uid));
     Ok(json!({"page":page(&found,&dates,&folder,offset,limit,false)}))
+}
+/// The folders a search of the whole account reads, best first: a message found in several is shown from the first one
+/// (its inbox or its own folder rather than a label). Spam, the trash and the starred view are left out.
+fn searched_folders(boxes: &Mailboxes) -> Vec<String> {
+    let role = |folder: &Folder, role: &str| search::has_role(folder, boxes, role);
+    // Where archived mail has a folder of its own, "All Mail" only repeats the others
+    let archive = boxes.folders.iter().any(|f| role(f, "\\archive"));
+    let mut out: Vec<(u8, String)> = boxes
+        .folders
+        .iter()
+        .filter(|f| {
+            !(role(f, "\\noselect")
+                || role(f, "\\flagged")
+                || search::is_excluded(f, boxes)
+                || archive && role(f, "\\all"))
+        })
+        .map(|f| {
+            let rank = if f.name.eq_ignore_ascii_case("INBOX") {
+                0
+            } else if role(f, "\\all") {
+                4
+            } else if f.name.starts_with("Labels/") {
+                // Proton Bridge: labels on messages that also sit in a real folder, which can be acted on
+                3
+            } else if boxes.special.values().any(|n| n == &f.name) {
+                1
+            } else {
+                2
+            };
+            (rank, f.name.clone())
+        })
+        .collect();
+    out.sort();
+    out.into_iter().map(|(_, name)| name).collect()
+}
+/// The matches of several folders (rank, what was found), as (date, rank, UID), the newest first. Alike in one folder:
+/// two messages. Alike in two folders: the same one filed twice, kept from the best ranked.
+fn newest_first(scans: &[(usize, Scan)]) -> Vec<(i64, usize, u32)> {
+    let mut hits = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (rank, scan) in scans {
+        let mut here = Vec::new();
+        for uid in &scan.found {
+            let Some(date) = scan.dates.get(uid).copied() else {
+                continue;
+            };
+            if let Some(key) = scan.keys.get(uid) {
+                if seen.contains(&(*key, date)) {
+                    continue;
+                }
+                here.push((*key, date));
+            }
+            hits.push((date, *rank, *uid));
+        }
+        seen.extend(here);
+    }
+    hits.sort_unstable_by_key(|(date, rank, uid)| {
+        (std::cmp::Reverse(*date), *rank, std::cmp::Reverse(*uid))
+    });
+    hits
+}
+/// `headers:CRITERIA`: the quick search of the whole account, folder by folder, from the local header index.
+async fn list_everywhere(
+    w: &mut Wire,
+    p: &Value,
+    boxes: &Mailboxes,
+    criteria: &str,
+) -> Result<Value> {
+    let (limit, offset) = page_bounds(p);
+    let mut inline = headers::INLINE_TOTAL;
+    let folders = searched_folders(boxes);
+    let mut scans = Vec::new();
+    for (rank, folder) in folders.iter().enumerate() {
+        // A folder the server refuses does not hide what the others hold
+        let selected = match command(w, &format!("SELECT {}", quote(folder)?)).await {
+            Err("imap_command_failed") => continue,
+            other => other?,
+        };
+        if select_state(&selected).is_some_and(|state| state.2 == 0) {
+            scans.push((rank, Scan::default()));
+            continue;
+        }
+        match scan(w, p, folder, &selected, criteria, None, &mut inline).await {
+            Err("imap_command_failed") => {}
+            other => scans.push((rank, other?)),
+        }
+    }
+    if scans.is_empty() && !folders.is_empty() {
+        return Err("imap_command_failed");
+    }
+    let hits = newest_first(&scans);
+    let ids: Vec<_> = hits
+        .iter()
+        .skip(offset)
+        .take(limit)
+        .map(|(_, rank, uid)| format!("{uid}:{}", folders[*rank]))
+        .collect();
+    let next = offset + ids.len();
+    let token = if next < hits.len() {
+        next.to_string()
+    } else {
+        String::new()
+    };
+    Ok(json!({"page":{"ids":ids,"threadIds":[],"nextPageToken":token,"estimate":hits.len()}}))
+}
+/// (messages per page, how many to skip) of a list request
+fn page_bounds(p: &Value) -> (usize, usize) {
+    let limit = p["limit"].as_u64().unwrap_or(25).clamp(1, 100) as usize;
+    let offset = p["pageToken"]
+        .as_str()
+        .unwrap_or("")
+        .parse::<usize>()
+        .unwrap_or(0)
+        .min(10_000_000);
+    (limit, offset)
 }
 pub(crate) fn message_id(id: &str) -> Result<(u32, String)> {
     let (uid, folder) = id.split_once(':').ok_or("invalid_params")?;
@@ -782,18 +980,9 @@ fn parse_messages(data: &[u8], folder: &str, full: bool, boxes: &Mailboxes) -> R
     }
     Ok(result)
 }
-async fn messages(p: &Value) -> Result<Value> {
-    use futures_util::StreamExt;
-    let ids = p["ids"].as_array().ok_or("invalid_params")?;
-    if ids.len() > 500 {
-        return Err("invalid_params");
-    }
-    let ids = ids
-        .iter()
-        .map(|id| id.as_str().ok_or("invalid_params"))
-        .collect::<Result<Vec<_>>>()?;
-    let original_ids = ids.clone();
-    let offset = if let Some(token) = p["continuation"].as_str() {
+/// Where the page asked for starts: 0, or what the continuation of the same request says.
+fn page_offset(p: &Value, len: usize) -> Result<usize> {
+    if let Some(token) = p["continuation"].as_str() {
         if token.len() > 65536 {
             return Err("invalid_params");
         }
@@ -812,11 +1001,24 @@ async fn messages(p: &Value) -> Result<Value> {
         cursor["offset"]
             .as_u64()
             .and_then(|n| usize::try_from(n).ok())
-            .filter(|n| *n <= ids.len())
-            .ok_or("invalid_params")?
+            .filter(|n| *n <= len)
+            .ok_or("invalid_params")
     } else {
-        0
-    };
+        Ok(0)
+    }
+}
+async fn messages(p: &Value) -> Result<Value> {
+    use futures_util::StreamExt;
+    let ids = p["ids"].as_array().ok_or("invalid_params")?;
+    if ids.len() > 500 {
+        return Err("invalid_params");
+    }
+    let ids = ids
+        .iter()
+        .map(|id| id.as_str().ok_or("invalid_params"))
+        .collect::<Result<Vec<_>>>()?;
+    let original_ids = ids.clone();
+    let offset = page_offset(p, ids.len())?;
     let end = if p["progressive"] == true {
         (offset + 10).min(ids.len())
     } else {
@@ -832,7 +1034,8 @@ async fn messages(p: &Value) -> Result<Value> {
     let futures = groups.into_iter().map(|(folder, uids)| async move {
         let (mut w, key) = acquire(p).await?;
         let boxes = mailboxes(&mut w, p).await?;
-        command(&mut w, &format!("SELECT {}", quote(&folder)?)).await?;
+        let selected = command(&mut w, &format!("SELECT {}", quote(&folder)?)).await?;
+        let validity = select_state(&selected).map(|state| state.0);
         let set = uids
             .iter()
             .map(u32::to_string)
@@ -849,9 +1052,18 @@ async fn messages(p: &Value) -> Result<Value> {
         )
         .await?;
         release(w, key).await;
-        tokio::task::spawn_blocking(move || parse_messages(&data, &folder, full, &boxes))
-            .await
-            .map_err(|_| "worker_failed")?
+        tokio::task::spawn_blocking(move || {
+            let mut messages = parse_messages(&data, &folder, full, &boxes)?;
+            // Kept with the message: a UID names the same message only as long as this number stays
+            if let Some(validity) = validity {
+                for message in &mut messages {
+                    message["uidValidity"] = json!(validity);
+                }
+            }
+            Ok::<_, &'static str>(messages)
+        })
+        .await
+        .map_err(|_| "worker_failed")?
     });
     let mut results = futures_util::stream::iter(futures).buffer_unordered(4);
     let mut found = BTreeMap::new();
