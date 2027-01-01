@@ -124,10 +124,10 @@ pub fn without_reply_prefixes(mut text: &str) -> &str {
 }
 pub fn resolve(text: &str, mode: &str) -> &'static str {
     let forced = forced(mode);
-    if !forced.is_empty() {
-        forced
-    } else {
+    if forced.is_empty() {
         strong_direction(text)
+    } else {
+        forced
     }
 }
 pub fn resolve_subject(text: &str, mode: &str) -> &'static str {
@@ -135,7 +135,7 @@ pub fn resolve_subject(text: &str, mode: &str) -> &'static str {
 }
 static IMAGES: LazyLock<Regex> = LazyLock::new(|| js_regex(r"^(?:\s*\[image(?:\s+[0-9]+)?\])+"));
 pub fn without_image_markers(text: &str) -> &str {
-    IMAGES.find(text).map(|m| &text[m.end()..]).unwrap_or(text)
+    IMAGES.find(text).map_or(text, |m| &text[m.end()..])
 }
 pub fn resolve_body(text: &str, mode: &str) -> &'static str {
     resolve(without_image_markers(text), mode)

@@ -320,15 +320,19 @@ fn set_mode(path: &Path, _: u32) {
     }
 }
 
+// the file security of Windows has no std API
+#[allow(unsafe_code)]
 #[cfg(unix)]
 fn metadata(path: &Path) -> (u64, (i64, i64), (i64, i64)) {
     let metadata = fs::metadata(path).unwrap();
     (
-        metadata.mode() as u64,
+        u64::from(metadata.mode()),
         (metadata.mtime(), metadata.mtime_nsec()),
         (metadata.ctime(), metadata.ctime_nsec()),
     )
 }
+// the file security of Windows has no std API
+#[allow(unsafe_code)]
 #[cfg(windows)]
 fn metadata(path: &Path) -> (u64, (i64, i64), (i64, i64)) {
     use std::hash::{Hash, Hasher};
@@ -850,7 +854,7 @@ fn default_output_is_a_table_and_json_is_global() {
     let providers = fili_mail_cli(&["providers", "list"]);
     assert!(providers.status.success());
     let text = String::from_utf8(providers.stdout).unwrap();
-    assert!(text.contains("Gmail") && text.contains("|"));
+    assert!(text.contains("Gmail") && text.contains('|'));
     assert!(text.contains("Microsoft 365"), "{text}");
 }
 
@@ -876,6 +880,8 @@ fn pretty_call_errors_go_to_stderr() {
     assert_eq!(output.stderr, b"fili-mail: unknown_method\n");
 }
 
+// the similar names are distinct words
+#[allow(clippy::similar_names)]
 fn root_mail(root: &Path, args: &[&str], body: &[u8]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_fili-mail"))
         .args(args)
@@ -1103,6 +1109,8 @@ fn send_previews_repeatable_inputs_and_strict_bounded_utf8_without_writes() {
     assert_no_runtime_storage(&fixture.0);
 }
 
+// a fifo has no std API: mkfifo over libc
+#[allow(unsafe_code)]
 #[cfg(unix)]
 #[test]
 fn invalid_send_inputs_never_reach_credentials_or_outbox_even_with_execute() {
@@ -1114,6 +1122,7 @@ fn invalid_send_inputs_never_reach_credentials_or_outbox_even_with_execute() {
     symlink(&file, &link).unwrap();
     let fifo = fixture.0.join("pipe.txt");
     let name = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+    // SAFETY: a NUL-terminated path that outlives the call
     assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
     let sentinel = fixture.0.join("credential-touched");
     for extra in [
@@ -1264,6 +1273,8 @@ async fn concurrent_send_uses_idle_serve_owner_and_survives_owner_crash_or_smtp_
     }
 }
 
+// one linear sequence of steps; splitting it would scatter the flow; test scenario flags
+#[allow(clippy::too_many_lines, clippy::fn_params_excessive_bools)]
 async fn real_smtp_send(generic: bool, acknowledge: bool, owner: bool, crash: bool) {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1418,7 +1429,7 @@ async fn real_smtp_send(generic: bool, acknowledge: bool, owner: bool, crash: bo
         if acknowledge { "sent" } else { "unknown" },
         "{output:?}"
     );
-    assert_eq!(output.status.code(), Some(if acknowledge { 0 } else { 1 }));
+    assert_eq!(output.status.code(), Some(i32::from(!acknowledge)));
     assert_eq!(value["ok"], acknowledge);
     if !acknowledge {
         assert_eq!(value["error"]["code"], "outbox_delivery_unknown");
@@ -1526,6 +1537,8 @@ async fn partial_batch_reports_confirmed_ids_and_does_not_retry_failed_chunk() {
 }
 
 #[tokio::test]
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 async fn imap_action_preview_requires_discovered_destinations_and_execution_uses_them() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     for operation in ["archive", "trash"] {
@@ -1753,6 +1766,8 @@ async fn imap_archive_keeps_confirmed_folder_results_when_later_select_refuses()
 }
 
 #[tokio::test]
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 async fn root_list_and_read_use_active_account_and_safe_provider_results() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     for read in [false, true] {

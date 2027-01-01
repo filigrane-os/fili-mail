@@ -228,11 +228,11 @@ fn thread_members(row: &Value, members: &Value) -> Value {
     let mut flagged = false;
     for id in rows(&b["memberIds"]) {
         let m = &members[text(id)];
-        if !m.is_object() {
-            unknown = true;
-        } else {
+        if m.is_object() {
             unread |= member_label(m, "UNREAD");
             flagged |= member_label(m, "STARRED");
+        } else {
+            unknown = true;
         }
     }
     b["unread"] = json!(unread || (unknown && b["unread"] == true));
@@ -360,7 +360,7 @@ fn restore(list: &Value, row: &Value, order: &Value, fallback: &Value) -> Value 
         }
     }
     let at = at.unwrap_or_else(|| {
-        pos.unwrap_or(fallback.as_u64().unwrap_or(0) as usize)
+        pos.unwrap_or(usize::try_from(fallback.as_u64().unwrap_or(0)).unwrap_or(usize::MAX))
             .min(out.len())
     });
     out.insert(at, row.clone());
@@ -469,9 +469,9 @@ fn fuzzy(query: &str, hay: &str) -> i64 {
         return 1;
     }
     let boundary =
-        |at: usize| at == 0 || !(hay[at - 1] <= 127 && (hay[at - 1] as u8).is_ascii_alphanumeric());
+        |at: usize| at == 0 || !u8::try_from(hay[at - 1]).is_ok_and(|b| b.is_ascii_alphanumeric());
     if let Some(at) = hay.windows(needle.len()).position(|v| v == needle) {
-        return 1000 - at as i64 + if boundary(at) { 200 } else { 0 };
+        return 1000 - i64::try_from(at).unwrap_or(i64::MAX) + if boundary(at) { 200 } else { 0 };
     }
     let mut score = 0;
     let mut from = 0;
@@ -497,6 +497,8 @@ fn fuzzy(query: &str, hay: &str) -> i64 {
     score
 }
 
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 pub fn apply(p: &Value) -> Result<Value, &'static str> {
     if p["operation"] == "batch" {
         let calls = rows(&p["calls"]);
@@ -598,8 +600,12 @@ pub fn apply(p: &Value) -> Result<Value, &'static str> {
         "applyLabelChange" => label_change(a(0), &s(1), &s(2), a(3)),
         "survivesAction" => json!(survives(&s(0), &s(1), &s(2), *a(3) == true, &s(4), a(5))),
         "rowHoldsMember" => json!(holds(a(0), &s(1))),
-        "rowIndexForMember" => json!(row_index(a(0), a(1)).map(|i| i as i64).unwrap_or(-1)),
-        "indexById" => json!(index(a(0), a(1)).map(|i| i as i64).unwrap_or(-1)),
+        "rowIndexForMember" => {
+            json!(row_index(a(0), a(1)).map_or(-1, |i| i64::try_from(i).unwrap_or(i64::MAX)))
+        }
+        "indexById" => {
+            json!(index(a(0), a(1)).map_or(-1, |i| i64::try_from(i).unwrap_or(i64::MAX)))
+        }
         "messageById" => index(a(0), a(2))
             .map(|i| rows(a(0))[i].clone())
             .or_else(|| index(a(1), a(2)).map(|i| rows(a(1))[i].clone()))
@@ -677,11 +683,9 @@ pub fn apply(p: &Value) -> Result<Value, &'static str> {
                 let Some(row) = known.get(&key).copied() else {
                     continue;
                 };
-                let bytes = *sizes.entry(key).or_insert_with(|| {
-                    serde_json::to_vec(row)
-                        .map(|b| b.len() + 1)
-                        .unwrap_or(usize::MAX)
-                });
+                let bytes = *sizes
+                    .entry(key)
+                    .or_insert_with(|| serde_json::to_vec(row).map_or(usize::MAX, |b| b.len() + 1));
                 budget = budget.checked_sub(bytes).ok_or("model_output_too_large")?;
                 page.push(row);
             }
@@ -752,7 +756,7 @@ pub fn apply(p: &Value) -> Result<Value, &'static str> {
         "settledListsHeld" => {
             let mut out = a(0).as_object().cloned().unwrap_or_default();
             let held = out.get(&s(1));
-            let entry = json!({"messages":held.map(|h| &h["messages"]).unwrap_or(a(2)),"previews":held.map(|h| &h["previews"]).unwrap_or(a(3)),"pending":held.and_then(|h| h["pending"].as_u64()).unwrap_or(0).saturating_add(1)});
+            let entry = json!({"messages":held.map_or(a(2), |h| &h["messages"]),"previews":held.map_or(a(3), |h| &h["previews"]),"pending":held.and_then(|h| h["pending"].as_u64()).unwrap_or(0).saturating_add(1)});
             out.insert(s(1), entry);
             Value::Object(out)
         }

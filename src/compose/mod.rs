@@ -6,10 +6,10 @@ use std::{
     path::{Path, PathBuf},
 };
 const MAX_BYTES: usize = 16 * 1024 * 1024;
+#[cfg(all(test, unix))]
+use std::fs::File;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
-#[cfg(all(test, unix))]
-use std::{fs::File, os::fd::AsRawFd};
 #[cfg(test)]
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 type Result<T> = std::result::Result<T, &'static str>;
@@ -42,6 +42,13 @@ fn text(value: &Value) -> String {
 fn empty() -> Value {
     json!({"active":false,"returnView":"","draft":null,"parked":[]})
 }
+// one linear sequence of steps; splitting it would scatter the flow; float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(
+    clippy::too_many_lines,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 fn draft(value: &Value) -> Result<Value> {
     let mut out = json!({});
     for key in [
@@ -288,4 +295,5 @@ fn call_at(root: &Path, method: &str, params: &Value) -> Result<Value> {
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)] // tests drive the OS directly (fork, flock, fifos, descriptors, environment)
 mod tests;

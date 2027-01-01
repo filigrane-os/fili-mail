@@ -1,4 +1,6 @@
 //! Server discovery and credential destinations are enforced before networking.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 const CORE: &str = "urn:ietf:params:jmap:core";
 const MAIL: &str = "urn:ietf:params:jmap:mail";

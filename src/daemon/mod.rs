@@ -7,6 +7,8 @@ mod detect;
 mod filtering;
 mod notify;
 mod state;
+mod usage;
+pub use state::{KEPT_MAX_AGE_MS, kept_unread};
 
 use crate::backend::Session;
 use detect::{Detector, Message};
@@ -25,7 +27,6 @@ const RECENT: usize = 8;
 /// One daemon per session: a second one (niri restarted, a manual run) exits quietly.
 /// The lock lives as long as the returned file is open.
 fn single_instance() -> Option<std::fs::File> {
-    use std::os::fd::AsRawFd;
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from)?;
     let file = std::fs::OpenOptions::new()
         .create(true)
@@ -33,9 +34,7 @@ fn single_instance() -> Option<std::fs::File> {
         .truncate(false)
         .open(runtime.join("fili-mail-daemon.lock"))
         .ok()?;
-    // SAFETY: flock on a descriptor this function owns.
-    let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-    locked.then_some(file)
+    file.try_lock().is_ok().then_some(file)
 }
 
 pub fn run() -> i32 {
@@ -108,7 +107,7 @@ async fn sync_watches(
                 watched.insert(id.clone(), email.clone());
             }
             Err(error) => {
-                log::warn!("cannot watch a {} account", provider_of(&id));
+                log::warn!("cannot watch a {} account", provider_of(id));
                 log::debug!("cannot watch {id}: {error}");
             }
         }
@@ -157,14 +156,15 @@ async fn serve() {
     // Subscribe before the first watch: its immediate check can finish before it returns.
     let mut events = session.mail_events();
     let new_mail = filtering::start();
+    usage::start();
     let mut watched: HashMap<String, String> = HashMap::new();
     let mut counts: HashMap<String, Value> = HashMap::new();
     let mut detector = Detector::default();
     let mut recent: VecDeque<(String, String)> = VecDeque::new();
     let mut tick = tokio::time::interval(REGISTRY_POLL);
-    let mut stop = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-        Ok(signal) => signal,
-        Err(_) => return,
+    let Ok(mut stop) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    else {
+        return;
     };
     loop {
         tokio::select! {
@@ -189,6 +189,8 @@ async fn serve() {
                 counts.insert(account.clone(), json!({
                     "unread": unread,
                     "error": snapshot["error"].as_str().unwrap_or(""),
+                    // When it was counted: the window shows a recent count instead of asking the server again
+                    "checkedAt": snapshot["checkedAt"],
                 }));
                 state::write(&watched, &counts, recent.make_contiguous());
                 let changed = detector.changed(&account, snapshot);

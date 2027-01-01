@@ -40,7 +40,7 @@ pub(super) fn roles(boxes: &[Value]) -> Value {
         });
         map.insert(
             (*role).into(),
-            json!(found.map(|b| string(&b["id"])).unwrap_or("")),
+            json!(found.map_or("", |b| string(&b["id"]))),
         );
     }
     Value::Object(map)
@@ -88,7 +88,7 @@ pub(super) fn filter(query: &str, roles: &Value) -> Result<Value, &'static str> 
 }
 pub(super) fn query(
     account: &str,
-    filter: Value,
+    filter: &Value,
     limit: usize,
     token: &str,
     by_position: bool,
@@ -117,7 +117,7 @@ pub(super) fn page(args: &Value, limit: usize) -> Value {
     let position = args["position"].as_u64().unwrap_or(0);
     let end = position.saturating_add(ids.len() as u64);
     let total = args["total"].as_u64();
-    let more = total.map(|total| end < total).unwrap_or(ids.len() >= limit);
+    let more = total.map_or(ids.len() >= limit, |total| end < total);
     let token = if more {
         ids.last()
             .map(|id| format!("{end}|{id}"))
@@ -186,10 +186,13 @@ mod tests {
             json!({"operator":"AND","conditions":[{"text":"hello"},{"inMailboxOtherThan":["J","T"]}]})
         );
         assert_eq!(
-            query("a", json!({}), 25, "25|anchor", false)["anchor"],
+            query("a", &json!({}), 25, "25|anchor", false)["anchor"],
             "anchor"
         );
-        assert_eq!(query("a", json!({}), 25, "25|anchor", true)["position"], 25);
+        assert_eq!(
+            query("a", &json!({}), 25, "25|anchor", true)["position"],
+            25
+        );
         assert_eq!(
             page(&json!({"ids":["a","b"],"position":2,"total":6}), 2)["nextPageToken"],
             "4|b"

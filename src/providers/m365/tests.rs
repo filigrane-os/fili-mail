@@ -11,6 +11,7 @@ mod unit;
 mod wire;
 
 use std::collections::{HashMap, VecDeque};
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -115,6 +116,8 @@ pub(super) enum Resp {
 }
 
 impl Resp {
+    // test helper: owned arguments keep the call sites short
+    #[allow(clippy::needless_pass_by_value)]
     pub(super) fn json(status: u16, value: Value) -> Resp {
         Resp::Send(status, vec![], value.to_string().into_bytes())
     }
@@ -196,6 +199,8 @@ impl State {
         format!("folder-{}", role.well_known())
     }
 
+    // test fake: the method mirrors the real API
+    #[allow(clippy::unused_self)]
     fn message_json(&self, m: &Msg) -> Value {
         let n: i64 = m.id[8..12].parse().unwrap();
         json!({
@@ -230,6 +235,8 @@ impl State {
         Resp::json(200, body)
     }
 
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     fn graph(&mut self, req: &Req, base: &str) -> Resp {
         if req.header("authorization") != Some(&format!("Bearer {}", self.access)) {
             return Resp::json(
@@ -314,7 +321,7 @@ impl State {
                 Resp::json(201, json!({"id": m.id}))
             }
             ("POST", ["messages"]) => {
-                let n = 9000 + self.seen.len() as u32;
+                let n = 9000 + u32::try_from(self.seen.len()).unwrap();
                 let mime = base64::engine::general_purpose::STANDARD
                     .decode(&req.body)
                     .unwrap();
@@ -453,6 +460,8 @@ impl Fake {
     }
 }
 
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 async fn serve(mut socket: tokio::net::TcpStream, state: Arc<Mutex<State>>, base: String) {
     let mut buffer = Vec::new();
     let end = loop {
@@ -481,8 +490,8 @@ async fn serve(mut socket: tokio::net::TcpStream, state: Arc<Mutex<State>>, base
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
         .map_or(0, |(_, v)| v.parse().unwrap());
+    let mut chunk = vec![0u8; 65536];
     while buffer.len() < end + length {
-        let mut chunk = [0u8; 65536];
         let n = socket.read(&mut chunk).await.unwrap_or(0);
         if n == 0 {
             return;
@@ -528,10 +537,10 @@ async fn serve(mut socket: tokio::net::TcpStream, state: Arc<Mutex<State>>, base
     };
     let bytes = match resp {
         Resp::Send(status, headers, body) => {
-            let extra: String = headers
-                .iter()
-                .map(|(k, v)| format!("{k}: {v}\r\n"))
-                .collect();
+            let extra = headers.iter().fold(String::new(), |mut out, (k, v)| {
+                let _ = write!(out, "{k}: {v}\r\n");
+                out
+            });
             write(
                 status,
                 format!("Content-Length: {}\r\n{extra}", body.len()),
@@ -578,6 +587,9 @@ pub(super) fn key() -> CredentialKey {
     }
 }
 
+/// Runs while a token is being written, before the write lands.
+type PutHook = Arc<dyn Fn() + Send + Sync>;
+
 /// A credential store in memory that remembers every write.
 #[derive(Clone, Default)]
 pub(super) struct MemoryStore {
@@ -585,7 +597,7 @@ pub(super) struct MemoryStore {
     pub gets: Arc<std::sync::atomic::AtomicUsize>,
     pub puts: Arc<Mutex<Vec<(String, String)>>>,
     /// Runs while a token is being written, before the write lands.
-    pub during_put: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
+    pub during_put: Arc<Mutex<Option<PutHook>>>,
 }
 
 impl MemoryStore {
@@ -640,7 +652,7 @@ impl CredentialStore for MemoryStore {
 pub(super) struct World {
     pub fake: Fake,
     pub store: MemoryStore,
-    _fixture: AccountFixture,
+    fixture: AccountFixture,
     _override: StoreOverride,
 }
 
@@ -679,7 +691,7 @@ impl World {
         let store = MemoryStore::default();
         World {
             fake,
-            _fixture: account_fixture(registry),
+            fixture: account_fixture(registry),
             _override: isolated_store(store.clone()),
             store,
         }
@@ -691,7 +703,7 @@ impl World {
             {"provider": "m365", "email": ADDRESS, "clientId": client},
         ]});
         let path = self
-            ._fixture
+            .fixture
             .config
             .join(crate::platform::dirs::APP_DIRECTORY);
         std::fs::write(path.join("accounts.json"), registry.to_string()).unwrap();
@@ -711,6 +723,8 @@ impl World {
     }
 
     /// Deadlines for the calls that follow: an operation's and a call's, in milliseconds.
+    // test fake: the method mirrors the real API
+    #[allow(clippy::unused_self)]
     pub(super) fn deadlines(&self, operation: u64, call: u64) {
         *super::graph::SHORT_OPERATION.lock().unwrap() =
             Some(std::time::Duration::from_millis(operation));

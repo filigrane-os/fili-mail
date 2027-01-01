@@ -27,8 +27,8 @@ pub(super) fn start() -> Arc<Notify> {
         let (mut shallow, mut deep) = (Instant::now(), Instant::now());
         loop {
             let arrived = tokio::select! {
-                _ = wake.notified() => true,
-                _ = tokio::time::sleep(LOOK_EVERY) => false,
+                () = wake.notified() => true,
+                () = tokio::time::sleep(LOOK_EVERY) => false,
             };
             let now = Instant::now();
             let edited = modified() != seen;

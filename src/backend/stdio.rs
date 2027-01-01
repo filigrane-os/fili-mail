@@ -27,7 +27,9 @@ fn bind_to_parent() -> io::Result<()> {
     // Linux ties this to the creating parent thread, not its whole process.
     // SIGKILL cannot be blocked/ignored by an inherited signal disposition;
     // the kernel releases the outbox lock even if another process holds stdin.
+    // SAFETY: plain syscall, no pointer, cannot fail
     let parent = unsafe { libc::getppid() };
+    // SAFETY: integer arguments only
     if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) } != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -35,6 +37,7 @@ fn bind_to_parent() -> io::Result<()> {
     // the observation and registration. A parent lost before our first
     // observation (including reparenting to a subreaper) cannot be identified
     // without an identity supplied by the launcher.
+    // SAFETY: plain syscall, no pointer, cannot fail
     if unsafe { libc::getppid() } != parent {
         return Err(io::Error::new(
             io::ErrorKind::BrokenPipe,
@@ -124,7 +127,8 @@ impl Read for Input {
             };
             // The backend is the only stdin reader. Read the descriptor directly:
             // a buffered Stdin reader could contain bytes invisible to poll.
-            let ready = unsafe { libc::poll(&mut descriptor, 1, 100) };
+            // SAFETY: one valid pollfd owned by this frame, and its count
+            let ready = unsafe { libc::poll(&raw mut descriptor, 1, 100) };
             if ready < 0 {
                 let error = io::Error::last_os_error();
                 if error.kind() == io::ErrorKind::Interrupted {
@@ -139,8 +143,8 @@ impl Read for Input {
             // SAFETY: bytes supplies a valid writable buffer of the stated size.
             let count =
                 unsafe { libc::read(libc::STDIN_FILENO, bytes.as_mut_ptr().cast(), bytes.len()) };
-            if count >= 0 {
-                return Ok(count as usize);
+            if let Ok(count) = usize::try_from(count) {
+                return Ok(count);
             }
             let error = io::Error::last_os_error();
             if error.kind() != io::ErrorKind::Interrupted {

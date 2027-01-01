@@ -7,8 +7,8 @@ use std::{
 };
 
 const MAX_ICON: usize = 512 * 1024;
-const KEEP_FOUND: Duration = Duration::from_secs(30 * 86400);
-const KEEP_MISSING: Duration = Duration::from_secs(7 * 86400);
+const KEEP_FOUND: Duration = Duration::from_hours(720);
+const KEEP_MISSING: Duration = Duration::from_hours(168);
 const DEADLINE: Duration = Duration::from_secs(12);
 
 /// Addresses at these domains belong to a person, not to the organization whose site this is

@@ -59,10 +59,9 @@ pub(super) fn classify(fault: Fault) -> &'static str {
         return TOO_LARGE;
     }
     match (fault.status, fault.sent) {
-        (0, false) => NOT_ATTEMPTED,
-        (0, true) => FAILED,
+        (0, false) | (401 | 429, _) => NOT_ATTEMPTED,
         (400 | 403 | 404 | 405 | 409 | 415 | 422, _) => REJECTED,
-        (401 | 429, _) => NOT_ATTEMPTED,
+        // Includes (0, true): sent but no answer.
         _ => FAILED,
     }
 }

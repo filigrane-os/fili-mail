@@ -1,4 +1,6 @@
 //! A bounded SSE parser and reconnect loop, independent of QML's lifetime/timers.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 const MAX_EVENT: usize = 65536;
 
@@ -54,7 +56,14 @@ pub(super) async fn run_scoped(
             heard: false,
             ping_seconds: 30,
         };
-        let result = connection(&client, request.clone(), &sender, &mut state, &scope).await;
+        let result = connection(
+            &client,
+            request.clone(),
+            &sender,
+            &mut state,
+            scope.as_ref(),
+        )
+        .await;
         if matches!(result, Err("jmap_unauthorized")) {
             if let Some((_, context)) = &scope {
                 context
@@ -75,7 +84,7 @@ pub(super) async fn run_scoped(
         let settled = state.heard && started.elapsed() >= Duration::from_secs(state.ping_seconds);
         let (delay, next) = retry_delay(settled, result.is_ok(), failures);
         failures = next;
-        tokio::select! { _ = tokio::time::sleep(Duration::from_secs(delay)) => {}, _ = sender.closed() => return }
+        tokio::select! { () = tokio::time::sleep(Duration::from_secs(delay)) => {}, () = sender.closed() => return }
     }
 }
 struct ConnectionState {
@@ -97,12 +106,12 @@ async fn connection(
     request: Request,
     sender: &mpsc::Sender<Value>,
     state: &mut ConnectionState,
-    scope: &Option<(String, std::sync::Arc<mailbox::Context>)>,
+    scope: Option<&(String, std::sync::Arc<mailbox::Context>)>,
 ) -> Result<(), &'static str> {
     let mut response = tokio::time::timeout(Duration::from_secs(20), build(client, request).send())
         .await
         .map_err(|_| "jmap_timeout")?
-        .map_err(network_error)?;
+        .map_err(|e| network_error(&e))?;
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         return Err("jmap_unauthorized");
     }
@@ -134,7 +143,7 @@ async fn connection(
     let mut last_wall = std::time::SystemTime::now();
     loop {
         let chunk = tokio::select! {
-            result=tokio::time::timeout_at(next_event,response.chunk())=>result.map_err(|_|"jmap_timeout")?.map_err(network_error)?,
+            result=tokio::time::timeout_at(next_event,response.chunk())=>result.map_err(|_|"jmap_timeout")?.map_err(|e| network_error(&e))?,
             _=resume_clock.tick()=>{
                 if let Some((_,context))=scope {mailbox::active(context)?;}
                 let now=std::time::SystemTime::now();
@@ -171,6 +180,8 @@ async fn connection(
         }
     }
 }
+// the similar names are distinct words
+#[allow(clippy::similar_names)]
 fn change_plan(
     block: &str,
     account: &str,

@@ -56,13 +56,6 @@ pub(super) fn call(
 // The cached MIME tree stays native. The reader receives decoded content and
 // attachment locators, not base64 payloads it would immediately upload again.
 fn prepared_projection(mut resource: Value, now: Option<&Value>) -> Result<Value, &'static str> {
-    let mut params = json!({"message":resource});
-    if let Some(now) = now {
-        params["now"] = now.clone();
-    }
-    let prepared = message::content::request("message.prepare", &params)?;
-    // Release the temporary input copy before constructing the reader result.
-    drop(params);
     fn strip(part: &mut Value, depth: usize, remaining: &mut usize) -> Result<(), &'static str> {
         if depth > 32 || *remaining == 0 {
             return Err("too_many_mime_parts");
@@ -86,6 +79,13 @@ fn prepared_projection(mut resource: Value, now: Option<&Value>) -> Result<Value
         }
         Ok(())
     }
+    let mut params = json!({"message":resource});
+    if let Some(now) = now {
+        params["now"] = now.clone();
+    }
+    let prepared = message::content::request("message.prepare", &params)?;
+    // Release the temporary input copy before constructing the reader result.
+    drop(params);
     strip(&mut resource["payload"], 0, &mut 4096)?;
     resource["nativeSummary"] = prepared["summary"].clone();
     resource["nativeContent"] = prepared;
@@ -143,7 +143,7 @@ mod tests {
         let bytes = URL_SAFE_NO_PAD.encode(vec![b'x'; 1024 * 1024]);
         let resource = json!({"id":"one", "payload":{"mimeType":"multipart/mixed", "headers":[], "parts":[
             {"mimeType":"text/plain","body":{"data":URL_SAFE_NO_PAD.encode("hello")}},
-            {"mimeType":"application/octet-stream","filename":"large.bin","body":{"attachmentId":"download-one","size":1048576,"data":bytes}},
+            {"mimeType":"application/octet-stream","filename":"large.bin","body":{"attachmentId":"download-one","size":1_048_576,"data":bytes}},
             {"mimeType":"text/calendar","body":{"data":URL_SAFE_NO_PAD.encode("BEGIN:VCALENDAR\r\nEND:VCALENDAR")}}
         ]}});
         let result = prepared_projection(resource, Some(&json!(0))).unwrap();

@@ -159,8 +159,9 @@ fn put_part_data(part: &mut Value, attachment_id: &str, data: &str, depth: usize
 }
 impl Session {
     /// Gmail: fetch the bytes of the (few, small) embedded images so that `cid:` sources can become pictures.
-    /// A failure leaves the image out; the message still reads.
-    async fn fetch_inline_images(&self, account: &str, id: &str, resource: &mut Value) {
+    /// A failure leaves the image out; the message still reads. True when the resource changed.
+    async fn fetch_inline_images(&self, account: &str, id: &str, resource: &mut Value) -> bool {
+        let mut changed = false;
         let mut missing = Vec::new();
         message::content::inline_images_missing(&resource["payload"], 0, &mut missing);
         for attachment in missing {
@@ -176,8 +177,46 @@ impl Session {
             };
             if let Some(data) = answer["data"].as_str() {
                 put_part_data(&mut resource["payload"], &attachment, data, 0);
+                changed = true;
             }
         }
+        changed
+    }
+    /// The message kept on disk, for the providers whose ids name one message for good.
+    async fn stored_resource(&self, account: &str, id: &str, provider: &str) -> Option<Value> {
+        if !matches!(provider, "gmail" | "jmap" | "imap" | "outlook") {
+            return None;
+        }
+        let resource = cache::resource::read(account, id).await.ok()??;
+        if matches!(provider, "imap" | "outlook") {
+            let (account, id) = (account.to_owned(), id.to_owned());
+            return tokio::task::spawn_blocking(move || {
+                crate::providers::imap::still_names(&account, &id, &resource).then_some(resource)
+            })
+            .await
+            .ok()?;
+        }
+        Some(resource)
+    }
+    /// Reads a message ahead: opening it then needs no server. Nothing to do when it is on the disk already.
+    pub async fn read_ahead(&self, account: &str, id: &str) -> Result<(), &'static str> {
+        static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+        let _slot = SLOTS.acquire().await.map_err(|_| "session_failed")?;
+        let account = account.to_lowercase();
+        let provider = registered(&account).await?;
+        if !matches!(provider.as_str(), "gmail" | "jmap" | "imap" | "outlook")
+            || self
+                .stored_resource(&account, id, &provider)
+                .await
+                .is_some()
+        {
+            return Ok(());
+        }
+        let mut resource = self.fetch_resource(&account, id).await?;
+        if provider == "gmail" {
+            self.fetch_inline_images(&account, id, &mut resource).await;
+        }
+        cache::resource::put(&account, id, &resource).await
     }
     /// Internal full-resource read shared with AI context; never an IPC result.
     pub(crate) async fn fetch_resource(
@@ -238,6 +277,8 @@ impl Session {
         }
         Ok(value)
     }
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     pub(super) async fn reader_call(
         &self,
         method: &str,
@@ -309,6 +350,8 @@ impl Session {
             .get("cacheOnly")
             .and_then(Value::as_bool)
             .ok_or("invalid_params")?;
+        // The disk first, the server when the message is not there; its flags are then those of the day it was read
+        let cached = params["cached"] == true;
         let job = Job {
             live: Arc::new(Mutex::new(true)),
             cancelled: Arc::new(Notify::new()),
@@ -341,9 +384,17 @@ impl Session {
         };
         let operation = async {
             // Gmail gives embedded images as attachment ids only; the other providers send the bytes with the message
-            let is_gmail = registered(&account).await? == "gmail";
+            let provider = registered(&account).await?;
+            let is_gmail = provider == "gmail";
             job.current()?;
-            let resource = if cache_only {
+            let mut stored = None;
+            if cached && !cache_only {
+                stored = self.stored_resource(&account, &id, &provider).await;
+            }
+            let from_disk = stored.is_some();
+            let resource = if from_disk {
+                stored
+            } else if cache_only {
                 cache::resource::read(&account, &id).await?
             } else {
                 Some(self.fetch_resource(&account, &id).await?)
@@ -352,15 +403,20 @@ impl Session {
             let Some(resource) = resource else {
                 return Ok(Value::Null);
             };
-            if !cache_only {
+            if !cache_only && !from_disk {
                 // Persistence failure does not discard a valid live read. Guarded
                 // writes cannot land after an explicit reader cancellation.
                 let _ =
                     cache::resource::put_guarded(&account, &id, &resource, job.live.clone()).await;
             }
             let mut resource = resource;
-            if !cache_only && is_gmail {
-                self.fetch_inline_images(&account, &id, &mut resource).await;
+            if !cache_only
+                && is_gmail
+                && self.fetch_inline_images(&account, &id, &mut resource).await
+            {
+                // With its pictures now (when they fit): the next opening does not ask for them again
+                let _ =
+                    cache::resource::put_guarded(&account, &id, &resource, job.live.clone()).await;
             }
             let renders = self.renders.clone();
             let store = self.reader.clone();
@@ -399,7 +455,7 @@ impl Session {
             .await
             .map_err(|_| "worker_failed")?
         };
-        let result = tokio::select! {result=tokio::time::timeout(allowance,operation)=>result.unwrap_or(Err("reader_timeout")),_=job.cancelled.notified()=>Err("reader_cancelled")};
+        let result = tokio::select! {result=tokio::time::timeout(allowance,operation)=>result.unwrap_or(Err("reader_timeout")),()=job.cancelled.notified()=>Err("reader_cancelled")};
         if result.is_err() {
             *job.live.lock().map_err(|_| "session_failed")? = false;
         }
@@ -407,22 +463,6 @@ impl Session {
     }
 }
 fn prepare(resource: &Value, id: &str, now: i64) -> Result<Prepared, &'static str> {
-    let mut prepared = message::content::prepare_for_render(resource, now)?;
-    let source = prepared
-        .as_object_mut()
-        .ok_or("invalid_message")?
-        .remove("html")
-        .and_then(|v| {
-            if let Value::String(source) = v {
-                Some(source)
-            } else {
-                None
-            }
-        })
-        .unwrap_or_default();
-    let has_html = !source.is_empty();
-    // Only calendar material and header metadata cross for existing invitation /
-    // unsubscribe views. MIME body and file octets remain in the native store.
     fn calendars(
         part: &Value,
         depth: usize,
@@ -458,6 +498,22 @@ fn prepare(resource: &Value, id: &str, now: i64) -> Result<Prepared, &'static st
         }
         Ok(())
     }
+    let mut prepared = message::content::prepare_for_render(resource, now)?;
+    let source = prepared
+        .as_object_mut()
+        .ok_or("invalid_message")?
+        .remove("html")
+        .and_then(|v| {
+            if let Value::String(source) = v {
+                Some(source)
+            } else {
+                None
+            }
+        })
+        .unwrap_or_default();
+    let has_html = !source.is_empty();
+    // Only calendar material and header metadata cross for existing invitation /
+    // unsubscribe views. MIME body and file octets remain in the native store.
     let mut parts = Vec::new();
     calendars(&resource["payload"], 0, &mut 4096, &mut parts)?;
     Ok(Prepared {
@@ -596,7 +652,7 @@ mod tests {
             "1",
             0,
             json!({}),
-            &Default::default(),
+            &Arc::default(),
             None,
         )
         .unwrap();
@@ -646,7 +702,7 @@ mod tests {
                 "1",
                 0,
                 json!({}),
-                &Default::default(),
+                &Arc::default(),
                 Some(&job.live)
             )
             .is_err()
@@ -698,7 +754,7 @@ mod tests {
             "k",
             0,
             json!({}),
-            &Default::default(),
+            &Arc::default(),
             None,
         )
         .unwrap();
@@ -723,7 +779,7 @@ mod tests {
         let options = json!({"withPlainText":true,"withReader":true});
         let mut old = super::super::content::render(
             &json!({"accountId":"a","messageId":"m","html":prepared.source,"options":options}),
-            &Default::default(),
+            &Arc::default(),
             None,
         )
         .unwrap();
@@ -735,7 +791,7 @@ mod tests {
             "m",
             "key",
             options,
-            &Default::default(),
+            &Arc::default(),
             None,
         )
         .unwrap()["nativeRender"]
@@ -765,16 +821,8 @@ mod tests {
         let prepared = prepare_for_store_bounded(resource.clone(), "m", 0, old_bytes).unwrap();
         assert!(prepared.fallback.is_some());
         assert_eq!(prepared.bytes().unwrap(), old_bytes);
-        let rendered = render_prepared(
-            &prepared,
-            "a",
-            "m",
-            "k",
-            json!({}),
-            &Default::default(),
-            None,
-        )
-        .unwrap();
+        let rendered =
+            render_prepared(&prepared, "a", "m", "k", json!({}), &Arc::default(), None).unwrap();
         assert_eq!(
             rendered,
             projection(
@@ -784,7 +832,7 @@ mod tests {
                 "k",
                 0,
                 json!({}),
-                &Default::default(),
+                &Arc::default(),
                 None
             )
             .unwrap()
@@ -795,7 +843,7 @@ mod tests {
     fn revision_tracks_every_render_policy_and_source_without_instance_keys() {
         let prepared = prepare(&fixture(), "m", 0).unwrap();
         let render = |p: &Prepared, key: &str, options: Value| {
-            render_prepared(p,"a","m",key,options,&Default::default(),None).unwrap()["nativeRender"]["revision"].clone()
+            render_prepared(p,"a","m",key,options,&Arc::default(),None).unwrap()["nativeRender"]["revision"].clone()
         };
         let first = render(&prepared, "first", json!({}));
         assert_eq!(first, render(&prepared, "second", json!({})));

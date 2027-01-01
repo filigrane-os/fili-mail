@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 pub(super) fn rows(v: &Value) -> &[Value] {
-    v.as_array().map(Vec::as_slice).unwrap_or(&[])
+    v.as_array().map_or(&[][..], Vec::as_slice)
 }
 pub(super) fn text(v: &Value) -> String {
     match v {
@@ -113,7 +113,7 @@ pub fn merge(sources: &Value) -> Vec<Value> {
             if row["thread"].is_object() {
                 copy["thread"] = compose_thread(&account, &row["thread"]);
             }
-            merged.push((time(&copy), format!("{} {}", account, key), copy));
+            merged.push((time(&copy), format!("{account} {key}"), copy));
         }
     }
     merged.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
@@ -123,6 +123,8 @@ pub fn merge(sources: &Value) -> Vec<Value> {
         .map(|r| r.2)
         .collect()
 }
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub fn apply(p: &Value) -> Result<Value, &'static str> {
     // Prefixes are repeated in every composed row and thread member. Count the
     // projected representation before allocating any expanded identifiers.

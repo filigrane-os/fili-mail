@@ -10,6 +10,7 @@
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 
 use super::actions::with_archive_refusal;
 use super::cancel::guarded;
@@ -74,7 +75,10 @@ pub(crate) async fn check(account: &str) -> Result<Value, &'static str> {
         ));
         Ok(json!({
             "estimate": page.estimate,
-            "fingerprint": digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
+            "fingerprint": digest.iter().fold(String::with_capacity(64), |mut out, byte| {
+                let _ = write!(out, "{byte:02x}");
+                out
+            }),
             "messages": page.rows,
         }))
     }))

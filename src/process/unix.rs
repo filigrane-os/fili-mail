@@ -30,6 +30,8 @@ pub fn run(
         let mut out_done = false;
         let mut err_done = false;
         let mut status = None;
+        // One heap buffer for every read: 64 KiB is too large for the stack.
+        let mut chunk = vec![0; 65536];
         loop {
             if started.elapsed() >= timeout {
                 return Err("process_timed_out");
@@ -58,7 +60,6 @@ pub fn run(
                 if *done {
                     continue;
                 }
-                let mut chunk = [0; 65536];
                 match pipe.read(&mut chunk) {
                     Ok(0) => {
                         *done = true;
@@ -120,7 +121,9 @@ fn pending(error: &std::io::Error) -> bool {
 
 fn nonblocking(pipe: &impl AsRawFd) -> Result<(), &'static str> {
     let fd = pipe.as_raw_fd();
+    // SAFETY: integer arguments on a descriptor the pipe owns
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    // SAFETY: integer arguments on a descriptor the pipe owns
     if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
         return Err("process_pipe_failed");
     }
@@ -221,6 +224,8 @@ pub(super) fn configure(command: &mut Command) {
 }
 pub(super) struct Tree(u32);
 impl Tree {
+    // same signature as the other platform or caller it stands in for
+    #[allow(clippy::unnecessary_wraps)]
     pub(super) fn for_child(child: &std::process::Child) -> Result<Self, super::Error> {
         Ok(Self(child.id()))
     }
@@ -228,7 +233,8 @@ impl Tree {
         Ok(Self(child.id().ok_or("process_unavailable")?))
     }
     pub(super) fn terminate(&self) -> Result<(), super::Error> {
-        if unsafe { libc::kill(-(self.0 as i32), libc::SIGKILL) } == 0
+        // SAFETY: integer arguments only: kills the process group this tree leads
+        if unsafe { libc::kill(-self.0.cast_signed(), libc::SIGKILL) } == 0
             || std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
         {
             Ok(())

@@ -19,6 +19,7 @@ impl LocalEndpoint {
     }
     fn check_socket(&self) -> Result<bool> {
         let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+        // SAFETY: a valid directory descriptor, a NUL-terminated name and room for one stat, all alive for the call
         if unsafe {
             libc::fstatat(
                 self.dir.as_raw_fd(),
@@ -34,9 +35,10 @@ impl LocalEndpoint {
                 Err("outbox_owner_unavailable")
             };
         }
+        // SAFETY: fstatat succeeded just above, so it filled `stat`
         let stat = unsafe { stat.assume_init() };
         if stat.st_mode & libc::S_IFMT != libc::S_IFSOCK
-            || stat.st_uid != unsafe { libc::geteuid() }
+            || stat.st_uid != crate::sys::euid()
             || stat.st_nlink != 1
             || stat.st_mode & 0o077 != 0
         {
@@ -47,11 +49,13 @@ impl LocalEndpoint {
     /// Caller must hold the outbox lease before cleaning a stale endpoint.
     pub(crate) fn listen(&self) -> Result<UnixListener> {
         if self.check_socket()?
+            // SAFETY: a valid directory descriptor and a NUL-terminated name that outlive the call
             && unsafe { libc::unlinkat(self.dir.as_raw_fd(), c"outbox.sock".as_ptr(), 0) } != 0
         {
             return Err("outbox_storage_unavailable");
         }
         let listener = self.with_path(|path| std::os::unix::net::UnixListener::bind(path))?;
+        // SAFETY: a valid directory descriptor and a NUL-terminated name that outlive the call
         if unsafe { libc::fchmodat(self.dir.as_raw_fd(), c"outbox.sock".as_ptr(), 0o600, 0) } != 0 {
             return Err("outbox_storage_unavailable");
         }
@@ -60,6 +64,8 @@ impl LocalEndpoint {
             .map_err(|_| "outbox_storage_unavailable")?;
         UnixListener::from_std(listener).map_err(|_| "outbox_storage_unavailable")
     }
+    // libc constants and sockaddr sizes fit their C types
+    #[allow(clippy::cast_possible_truncation)]
     pub(crate) async fn connect(&self) -> Result<UnixStream> {
         if !self.check_socket()? {
             return Err("outbox_owner_unavailable");
@@ -75,13 +81,14 @@ impl LocalEndpoint {
             .map_err(|_| "outbox_owner_unavailable")?;
         let mut error: libc::c_int = 0;
         let mut length = std::mem::size_of_val(&error) as libc::socklen_t;
+        // SAFETY: a valid socket and a pointer and length to an int of this frame
         if unsafe {
             libc::getsockopt(
                 stream.as_raw_fd(),
                 libc::SOL_SOCKET,
                 libc::SO_ERROR,
-                (&mut error as *mut libc::c_int).cast(),
-                &mut length,
+                (&raw mut error).cast(),
+                &raw mut length,
             )
         } != 0
             || error != 0
@@ -123,7 +130,10 @@ impl LocalEndpoint {
         operation("outbox.sock").map_err(|_| "outbox_owner_unavailable")
     }
 }
+// libc constants and sockaddr sizes fit their C types
+#[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
 fn connect_nonblocking(path: &str) -> std::io::Result<std::os::unix::net::UnixStream> {
+    // SAFETY: an all-zero sockaddr_un is a valid value (integers and bytes)
     let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     if path.len() >= address.sun_path.len() {
         return Err(std::io::ErrorKind::InvalidInput.into());
@@ -142,16 +152,20 @@ fn connect_nonblocking(path: &str) -> std::io::Result<std::os::unix::net::UnixSt
     let flags = libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
     #[cfg(not(target_os = "linux"))]
     let flags = libc::SOCK_STREAM;
+    // SAFETY: integer arguments only
     let fd = unsafe { libc::socket(libc::AF_UNIX, flags, 0) };
     if fd < 0 {
         return Err(std::io::Error::last_os_error());
     }
+    // SAFETY: the kernel just returned `fd` (checked non-negative) and nothing else owns it
     let stream = unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd) };
+    // SAFETY: integer arguments on the socket just created
     if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
         return Err(std::io::Error::last_os_error());
     }
     stream.set_nonblocking(true)?;
-    if unsafe { libc::connect(fd, (&address as *const libc::sockaddr_un).cast(), length) } != 0 {
+    // SAFETY: `address` is a valid sockaddr_un of `length` bytes that outlives the call
+    if unsafe { libc::connect(fd, (&raw const address).cast(), length) } != 0 {
         let error = std::io::Error::last_os_error();
         if error.raw_os_error() != Some(libc::EINPROGRESS) {
             return Err(error);
@@ -164,13 +178,15 @@ pub(crate) fn check_peer(stream: &UnixStream) -> Result<()> {
         .peer_cred()
         .map_err(|_| "outbox_owner_unavailable")?
         .uid()
-        != unsafe { libc::geteuid() }
+        != crate::sys::euid()
     {
         return Err("outbox_storage_unsafe");
     }
     Ok(())
 }
 
+// same async signature as the Windows implementation
+#[allow(clippy::unused_async)]
 pub(crate) async fn authenticate(stream: &mut UnixStream) -> Result<()> {
     check_peer(stream)
 }

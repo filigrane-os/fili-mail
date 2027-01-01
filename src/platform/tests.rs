@@ -192,10 +192,12 @@ mod unix {
             lock_exclusive(&dir, "lease"),
             Err("private_fs_busy")
         ));
+        // SAFETY: a valid descriptor; the duplicate is closed below
         let duplicate = unsafe { libc::dup(lock.as_raw_fd()) };
         assert!(duplicate >= 0);
         drop(lock);
         let successor = lock_exclusive(&dir, "lease").unwrap();
+        // SAFETY: closes the duplicate made above, once
         unsafe {
             libc::close(duplicate);
         }

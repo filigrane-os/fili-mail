@@ -1,3 +1,4 @@
+#[allow(clippy::wildcard_imports)] // the policy works on every node type of the tree
 use super::tree::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
@@ -14,8 +15,7 @@ pub fn decode(s: &str) -> String {
                 return parsed
                     .ok()
                     .and_then(char::from_u32)
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| c[0].into());
+                    .map_or_else(|| c[0].into(), |v| v.to_string());
             }
             match v.to_ascii_lowercase().as_str() {
                 "amp" => "&",
@@ -167,7 +167,7 @@ pub fn declarations(s: &str) -> Vec<(String, String)> {
     for (i, c) in value.char_indices() {
         if let Some(q) = quote {
             if c == q {
-                quote = None
+                quote = None;
             }
             continue;
         }
@@ -177,7 +177,7 @@ pub fn declarations(s: &str) -> Vec<(String, String)> {
             ')' => depth = std::cmp::max(0, depth - 1),
             ';' if depth == 0 => {
                 parts.push(&value[start..i]);
-                start = i + 1
+                start = i + 1;
             }
             _ => {}
         }
@@ -197,9 +197,9 @@ pub fn set_style(n: &mut Node, styles: &[(String, String)]) {
         .collect::<Vec<_>>()
         .join(";");
     if value.is_empty() {
-        n.remove("style")
+        n.remove("style");
     } else {
-        n.set("style", &value)
+        n.set("style", &value);
     }
 }
 pub fn hidden(styles: &[(String, String)]) -> bool {

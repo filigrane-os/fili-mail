@@ -418,7 +418,7 @@ fn legacy_worker_args(args: &[u8], executable: &std::path::Path, id: &str) -> bo
             return false;
         };
         if !metadata.is_file()
-            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.uid() != crate::sys::euid()
             || metadata.mode() & 0o022 != 0
         {
             return false;

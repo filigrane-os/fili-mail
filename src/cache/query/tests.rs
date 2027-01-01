@@ -1,4 +1,6 @@
 use super::*;
+// test helper: owned arguments keep the call sites short
+#[allow(clippy::needless_pass_by_value)]
 fn row(id: &str, subject: &str, at: i64, labels: Value) -> Value {
     json!({"id":id,"subject":subject,"dateMs":at,"labelIds":labels,"from":{"email":"sender@example.org"}})
 }

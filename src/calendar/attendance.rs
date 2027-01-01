@@ -194,10 +194,10 @@ async fn google_inner(
     };
     same_organizer(&result, organizer)?;
     let attendee = own_attendee(&result, addresses)?;
-    if let Some(expected) = params["response"].as_str() {
-        if attendee["responseStatus"] != expected {
-            return Err("calendar_attendance_unconfirmed");
-        }
+    if let Some(expected) = params["response"].as_str()
+        && attendee["responseStatus"] != expected
+    {
+        return Err("calendar_attendance_unconfirmed");
     }
     Ok(json!({"event":result,"response":attendee["responseStatus"]}))
 }

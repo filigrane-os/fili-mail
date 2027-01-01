@@ -19,6 +19,7 @@
 //! - Errors are static codes. What Graph says in an error body is read only for its `error.code`.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
@@ -117,7 +118,10 @@ pub(super) static SHORT_MIME: std::sync::Mutex<Option<Duration>> = std::sync::Mu
 /// How long a message body may take to arrive. Every other request has the operation's clock.
 fn body_budget() -> Duration {
     #[cfg(test)]
-    if let Some(short) = *SHORT_MIME.lock().unwrap_or_else(|e| e.into_inner()) {
+    if let Some(short) = *SHORT_MIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    {
         return short;
     }
     MIME_BUDGET
@@ -125,11 +129,15 @@ fn body_budget() -> Duration {
 
 /// The client and the `/v1.0` root: fixed, or in a test build the local listener a test installed.
 fn root() -> Result<(Client, Url), &'static str> {
+    static CLIENT: OnceLock<Result<Client, &'static str>> = OnceLock::new();
     #[cfg(test)]
-    if let Some((client, root)) = LOCAL.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+    if let Some((client, root)) = LOCAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+    {
         return Ok((client, root));
     }
-    static CLIENT: OnceLock<Result<Client, &'static str>> = OnceLock::new();
     let client = CLIENT.get_or_init(|| {
         builder()
             .https_only(true)
@@ -166,7 +174,7 @@ fn encode_query(pairs: &[(&str, &str)]) -> String {
             if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
                 out.push(char::from(byte));
             } else {
-                out.push_str(&format!("%{byte:02X}"));
+                let _ = write!(out, "%{byte:02X}");
             }
         }
     }
@@ -183,7 +191,7 @@ pub(super) fn url(segments: &[&str], query: &[(&str, &str)]) -> Result<Url, &'st
     }
     let mut url = root()?.1;
     url.path_segments_mut()
-        .map_err(|_| REQUEST)?
+        .map_err(|()| REQUEST)?
         .extend(segments);
     if !query.is_empty() {
         url.set_query(Some(&encode_query(query)[1..]));
@@ -281,7 +289,7 @@ fn fault(reply: &Reply) -> Fault {
 
 /// A transport error as a fault. A failure to connect (refused, no route, a certificate the platform
 /// does not trust) came before any byte of the request could be acted on.
-fn classify(error: reqwest::Error) -> Fault {
+fn classify(error: &reqwest::Error) -> Fault {
     if error.is_timeout() {
         return Fault {
             code: "m365_timeout",
@@ -290,13 +298,15 @@ fn classify(error: reqwest::Error) -> Fault {
         };
     }
     if error.is_connect() || error.is_builder() {
-        let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&error);
+        let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
         while let Some(current) = cause {
             // An `io::Error` hides what it wraps from `source()`: look through `get_ref` too.
             let inner = current
                 .downcast_ref::<std::io::Error>()
                 .and_then(std::io::Error::get_ref);
-            if current.is::<rustls::Error>() || inner.is_some_and(|e| e.is::<rustls::Error>()) {
+            if current.is::<rustls::Error>()
+                || inner.is_some_and(<dyn std::error::Error + Send + Sync>::is::<rustls::Error>)
+            {
                 return before_send("m365_tls_failed");
             }
             cause = current.source();
@@ -329,7 +339,7 @@ impl Graph {
         #[cfg(test)]
         let operation = SHORT_OPERATION
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .unwrap_or(OPERATION);
         #[cfg(not(test))]
         let operation = OPERATION;
@@ -338,7 +348,7 @@ impl Graph {
             operation,
             read_only: false,
             until: None,
-            no_token: Default::default(),
+            no_token: Mutex::default(),
         }
     }
 
@@ -385,6 +395,8 @@ impl Graph {
     }
 
     /// The same on a clock of `clock`, or less if the operation ends sooner (`until`).
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     pub(super) async fn request_within(
         &self,
         mode: Mode,
@@ -413,7 +425,10 @@ impl Graph {
             written.store(false, Ordering::SeqCst);
             let exchange = async {
                 let _slot = slots.acquire().await.map_err(|_| before_send(REQUEST))?;
-                let held = *self.no_token.lock().unwrap_or_else(|e| e.into_inner());
+                let held = *self
+                    .no_token
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some(code) = held {
                     return Err(before_send(code));
                 }
@@ -424,7 +439,10 @@ impl Graph {
                 };
                 let token = token.map_err(|code| {
                     let code = token_error(code);
-                    *self.no_token.lock().unwrap_or_else(|e| e.into_inner()) = Some(code);
+                    *self
+                        .no_token
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(code);
                     before_send(code)
                 })?;
                 let mut bearer = header::HeaderValue::from_str(&format!("Bearer {token}"))
@@ -440,7 +458,7 @@ impl Graph {
                         .body(bytes.to_vec());
                 }
                 written.store(true, Ordering::SeqCst);
-                let mut response = request.send().await.map_err(classify)?;
+                let mut response = request.send().await.map_err(|e| classify(&e))?;
                 let status = response.status().as_u16();
                 let retry_after = response
                     .headers()
@@ -482,7 +500,7 @@ impl Graph {
                 let mut body = Vec::new();
                 while let Some(chunk) = response.chunk().await.map_err(|error| Fault {
                     sent: true,
-                    ..classify(error)
+                    ..classify(&error)
                 })? {
                     if chunk.len() > limit - body.len() {
                         if whole {

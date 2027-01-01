@@ -49,7 +49,7 @@ struct Query {
 fn query(raw: &str) -> Result<Query, &'static str> {
     let raw = raw.trim();
     let (kind, argument, unseen) = if raw == "drafts:" {
-        ("drafts", "".into(), false)
+        ("drafts", String::new(), false)
     } else if let Some(label) = raw.strip_prefix("label:") {
         if !number(label.trim()) {
             return Err("Invalid HEY label");
@@ -69,7 +69,7 @@ fn query(raw: &str) -> Result<Query, &'static str> {
         let box_name = words.next().unwrap_or("imbox").to_lowercase();
         let unseen = words.any(|s| s.eq_ignore_ascii_case("unseen"));
         if box_name == "trash" {
-            ("trash", "".into(), unseen)
+            ("trash", String::new(), unseen)
         } else {
             (
                 "box",
@@ -113,7 +113,7 @@ fn command(q: &Query, cursor: &str) -> Vec<String> {
     }
     args
 }
-fn header(headers: &mut Vec<Value>, name: &str, value: String) {
+fn header(headers: &mut Vec<Value>, name: &str, value: &str) {
     if !value.is_empty() {
         headers.push(json!({"name": name, "value": value}));
     }
@@ -133,10 +133,10 @@ fn address(contact: &Value) -> String {
 }
 fn resource(id: &str, row: &Value, body: &str, draft: bool, search: bool, box_name: &str) -> Value {
     let mut headers = vec![];
-    let sender = if !text(&row["creator"]["email_address"]).is_empty() {
-        &row["creator"]
-    } else {
+    let sender = if text(&row["creator"]["email_address"]).is_empty() {
         &row["contacts"][0]
+    } else {
+        &row["creator"]
     };
     let mut sender = sender.clone();
     if !text(&row["alternative_sender_name"]).is_empty() {
@@ -145,12 +145,12 @@ fn resource(id: &str, row: &Value, body: &str, draft: bool, search: bool, box_na
         }
         sender["name"] = row["alternative_sender_name"].clone();
     }
-    header(&mut headers, "From", address(&sender));
+    header(&mut headers, "From", &address(&sender));
     if let Some(to) = row["addressed_contacts"].as_array() {
         header(
             &mut headers,
             "To",
-            to.iter()
+            &to.iter()
                 .map(address)
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
@@ -162,7 +162,7 @@ fn resource(id: &str, row: &Value, body: &str, draft: bool, search: bool, box_na
             header(
                 &mut headers,
                 name,
-                values.iter().map(text).collect::<Vec<_>>().join(", "),
+                &values.iter().map(text).collect::<Vec<_>>().join(", "),
             );
         }
     }
@@ -171,13 +171,13 @@ fn resource(id: &str, row: &Value, body: &str, draft: bool, search: bool, box_na
     } else {
         text(&row["name"])
     };
-    header(&mut headers, "Subject", subject);
+    header(&mut headers, "Subject", &subject);
     let date = ["active_at", "updated_at", "created_at"]
         .iter()
         .map(|k| text(&row[*k]))
         .find(|s| !s.is_empty())
         .unwrap_or_default();
-    header(&mut headers, "Date", date.clone());
+    header(&mut headers, "Date", &date.clone());
     let mut labels = vec![];
     if !draft && !search && row["seen"] != true {
         labels.push("UNREAD");
@@ -188,11 +188,7 @@ fn resource(id: &str, row: &Value, body: &str, draft: bool, search: bool, box_na
     if draft {
         labels.push("DRAFT");
     }
-    header(
-        &mut headers,
-        "Content-Type",
-        "text/plain; charset=utf-8".into(),
-    );
+    header(&mut headers, "Content-Type", "text/plain; charset=utf-8");
     let stamp = chrono::DateTime::parse_from_rfc3339(&date)
         .map(|d| d.timestamp_millis())
         .ok()
@@ -207,7 +203,7 @@ fn resource(id: &str, row: &Value, body: &str, draft: bool, search: bool, box_na
     let topic = if draft {
         ""
     } else {
-        id.split_once(':').map(|(_, v)| v).unwrap_or("")
+        id.split_once(':').map_or("", |(_, v)| v)
     };
     json!({"id":id,"threadId":topic,
         "thread":{"id":topic,"count":0,"memberIds":[],"unread":labels.contains(&"UNREAD"),"flagged":false},
@@ -321,7 +317,7 @@ async fn read_thread(id: &str, topic: &str) -> Result<Value, &'static str> {
     args.retain(|arg| {
         !dropped
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .contains(arg)
     });
     loop {
@@ -356,7 +352,7 @@ async fn read_thread(id: &str, topic: &str) -> Result<Value, &'static str> {
             args.retain(|arg| arg != flag);
             dropped
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push(flag.into());
         } else {
             return Err("HEY refused the request");
@@ -389,7 +385,10 @@ async fn login(method: &str) -> Result<Value, &'static str> {
             .success)
         }));
     }
-    if job.as_ref().is_some_and(|handle| handle.is_finished()) {
+    if job
+        .as_ref()
+        .is_some_and(tokio::task::JoinHandle::is_finished)
+    {
         let result = job
             .take()
             .unwrap()
@@ -437,6 +436,8 @@ async fn list_request(q: &Query, cursor: &str) -> Result<Value, &'static str> {
     Err("HEY drafts require a newer official CLI")
 }
 
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 pub async fn call(method: &str, params: &Value) -> Result<Value, &'static str> {
     let fields = params.as_object().ok_or("Invalid HEY parameters")?;
     let allowed: &[&str] = match method {
@@ -543,8 +544,9 @@ pub async fn call(method: &str, params: &Value) -> Result<Value, &'static str> {
         None => 25,
         Some(v) => v
             .as_u64()
+            .and_then(|v| usize::try_from(v).ok())
             .filter(|v| (1..=100).contains(v))
-            .ok_or("Invalid HEY page size")? as usize,
+            .ok_or("Invalid HEY page size")?,
     };
     let answer = list_request(&q, cursor).await?;
     let rows = listing(&q, &answer["data"]);

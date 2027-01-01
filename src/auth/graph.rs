@@ -1,6 +1,9 @@
 //! Microsoft Graph submission: one fixed destination and no automatic retry.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 pub(super) async fn send(params: &Value) -> Result<Value, &'static str> {
+    use base64::Engine;
     let fields = params.as_object().ok_or("invalid_params")?;
     if fields
         .keys()
@@ -14,7 +17,6 @@ pub(super) async fn send(params: &Value) -> Result<Value, &'static str> {
         return Err("message_too_large");
     }
     // Graph's MIME endpoint consumes standard base64, never raw MIME bytes.
-    use base64::Engine;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(raw)
         .map_err(|_| "invalid_params")?;

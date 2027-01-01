@@ -28,6 +28,8 @@ async fn resource_methods_validate_before_credentials() {
 }
 use std::cell::Cell;
 
+// test hook signature: the callback type returns a Result
+#[allow(clippy::unnecessary_wraps)]
 fn grant(value: &str) -> Result<Value, &'static str> {
     Ok(json!({"access_token":value,"expires_in":3600}))
 }
@@ -314,7 +316,7 @@ async fn cached_token_expires_on_wall_time_slept_through_suspend() {
     // still calls the grant fresh, but Google expired it an hour ago.
     let resumed = (
         monotonic + Duration::from_secs(10),
-        wall + Duration::from_secs(2 * 3600),
+        wall + Duration::from_hours(2),
     );
     assert_eq!(token_at(session, refreshes, resumed).await, "grant-2");
     assert_eq!(refreshes.get(), 2);
@@ -330,7 +332,7 @@ async fn cached_token_stays_bounded_by_monotonic_time_when_wall_clock_moves_back
         "grant-1"
     );
     let corrected = (
-        monotonic + Duration::from_secs(3540),
+        monotonic + Duration::from_mins(59),
         wall - Duration::from_secs(3600),
     );
     assert_eq!(token_at(session, refreshes, corrected).await, "grant-2");
@@ -368,7 +370,7 @@ async fn cached_token_survives_a_short_suspend_until_its_wall_deadline() {
     assert_eq!(token_at(session, refreshes, napped).await, "grant-1");
     let last_second = (monotonic + awake, wall + Duration::from_secs(3539));
     assert_eq!(token_at(session, refreshes, last_second).await, "grant-1");
-    let deadline = (monotonic + awake, wall + Duration::from_secs(3540));
+    let deadline = (monotonic + awake, wall + Duration::from_mins(59));
     assert_eq!(token_at(session, refreshes, deadline).await, "grant-2");
 }
 

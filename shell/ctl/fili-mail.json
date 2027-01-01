@@ -228,5 +228,21 @@
       "label": "Filters…",
       "keys": "Ctrl+Alt+F"
     }
+  ],
+  "views": [
+    {
+      "name": "new",
+      "label": "New Message",
+      "ctl": [
+        "action new-message"
+      ]
+    },
+    {
+      "name": "inbox",
+      "label": "Inbox",
+      "ctl": [
+        "action inbox"
+      ]
+    }
   ]
 }

@@ -5,9 +5,13 @@ fn row(id: &str) -> Value {
 fn view() -> Value {
     json!({"messages":[row("a"),row("b"),row("c")],"previewMessages":[row("a"),row("b"),row("c")],"memberSummaries":{},"selectedId":"a","selectedMessage":row("a"),"selectedThread":null,"inboxUnread":3})
 }
+// test helper: owned arguments keep the call sites short
+#[allow(clippy::needless_pass_by_value)]
 fn begin(store: &IntentStore, view: Value, action: &str, ids: Value) -> Value {
     store.call(&json!({"operation":"begin","accountId":"one","query":"inbox|25","generation":1,"view":view,"action":action,"ids":ids,"mailboxKey":"inbox","hasLabels":true,"capabilities":{"archive":true,"star":true,"move":true,"spam":true}})).unwrap()
 }
+// test helper: owned arguments keep the call sites short
+#[allow(clippy::needless_pass_by_value)]
 fn settle(store: &IntentStore, token: &Value, failed: Value) -> Value {
     store.call(&json!({"operation":"settle","accountId":"one","query":"inbox|25","generation":1,"token":token,"failedIds":failed})).unwrap()
 }

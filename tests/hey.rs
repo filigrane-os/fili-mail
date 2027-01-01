@@ -19,6 +19,8 @@ fn config_root(home: &std::path::Path, xdg: &std::path::Path) -> std::path::Path
 }
 
 #[test]
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 fn mail_actions_use_bound_official_cli_batches_and_never_retry_refusals() {
     let temp = Command::new("mktemp").arg("-d").output().unwrap();
     // The private storage boundary refuses symlinked components, and Darwin's
@@ -257,12 +259,13 @@ fn hey_adapter_uses_official_argv_and_refuses_invalid_ids_before_process() {
 
 #[test]
 fn optional_read_flags_negotiate_without_retrying_real_failures() {
+    use base64::Engine;
     let temp = Command::new("mktemp").arg("-d").output().unwrap();
     let dir = std::path::PathBuf::from(String::from_utf8(temp.stdout).unwrap().trim());
     let executable = dir.join("hey");
     fs::write(
         &executable,
-        br##"#!/bin/sh
+        br#"#!/bin/sh
 printf '%s\n' "$*" >> "$HEY_TEST_CALLS"
 case "$*" in
   threads\ 4\ *) printf '%s' '{"ok":false,"error":"provider refused this read"}'; exit 1 ;;
@@ -270,7 +273,7 @@ case "$*" in
   *--html*) printf '<!doctype html><html><body>Whole conversation</body></html>'; exit 0 ;;
   *) exit 9 ;;
 esac
-"##,
+"#,
     )
     .unwrap();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
@@ -296,7 +299,6 @@ esac
     );
     let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(answer["result"]["payload"]["mimeType"], "text/html");
-    use base64::Engine;
     let body = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(
             answer["result"]["payload"]["body"]["data"]

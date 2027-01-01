@@ -436,7 +436,7 @@ async fn independent_calendar_requests_progress_concurrently() {
     server.await.unwrap();
 }
 
-/// A CalDAV password is tried against its calendar before anything keeps it.
+/// A `CalDAV` password is tried against its calendar before anything keeps it.
 /// The check is one PROPFIND carrying the typed credential, and a refusal
 /// names the credential now rather than a generic fetch failure weeks later.
 #[tokio::test]
@@ -506,7 +506,7 @@ async fn caldav_verification_tries_the_password_and_names_a_refusal() {
 
 /// Bad input to the check fails before a connection: a plain-http or
 /// userinfo-bearing address, a missing or control-bearing password, or a
-/// source that is not a CalDAV one. The password never travels anywhere.
+/// source that is not a `CalDAV` one. The password never travels anywhere.
 #[tokio::test]
 async fn caldav_verification_refuses_bad_input_before_any_request() {
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap();

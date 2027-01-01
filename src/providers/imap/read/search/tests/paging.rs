@@ -75,7 +75,7 @@ async fn peer(socket: TcpStream, state: Arc<Mutex<State>>) {
                 data.push_str("* CAPABILITY IMAP4rev1\r\n");
             } else if cmd == "O1 LIST \"\" \"*\"\r\n" {
                 for name in state.folders.keys() {
-                    data.push_str(&format!("* LIST () \"/\" {}\r\n", quote(name).unwrap()));
+                    let _ = write!(data, "* LIST () \"/\" {}\r\n", quote(name).unwrap());
                 }
             } else if let Some(name) = cmd.strip_prefix("O1 SELECT ") {
                 folder = serde_json::from_str(name.trim()).unwrap();
@@ -84,10 +84,11 @@ async fn peer(socket: TcpStream, state: Arc<Mutex<State>>) {
                     .map(|(uid, _)| uid + 1)
                     .max()
                     .unwrap_or(1);
-                data.push_str(&format!(
+                let _ = write!(
+                    data,
                     "* OK [UIDVALIDITY {}] valid\r\n* OK [UIDNEXT {next}] next\r\n",
                     state.validity
-                ));
+                );
             } else if let Some(rest) = cmd.strip_prefix("O1 UID SEARCH UID ") {
                 let (range, criteria) = rest.split_once(' ').unwrap();
                 assert_eq!(criteria, "UNDELETED ALL\r\n");
@@ -102,7 +103,7 @@ async fn peer(socket: TcpStream, state: Arc<Mutex<State>>) {
                 state.searches += 1;
                 data.push_str("* SEARCH");
                 for uid in found {
-                    data.push_str(&format!(" {uid}"));
+                    let _ = write!(data, " {uid}");
                 }
                 data.push_str("\r\n");
                 state.largest_search = state.largest_search.max(data.len());
@@ -120,7 +121,7 @@ async fn peer(socket: TcpStream, state: Arc<Mutex<State>>) {
                             .as_ref()
                             .is_none_or(|uids| uids.contains(uid) && !state.missing.contains(uid))
                         {
-                            data.push_str(&format!("* 1 FETCH (UID {uid})\r\n"));
+                            let _ = write!(data, "* 1 FETCH (UID {uid})\r\n");
                         }
                     }
                 } else {
@@ -135,7 +136,10 @@ async fn peer(socket: TcpStream, state: Arc<Mutex<State>>) {
                     assert!(named.len() <= BATCH);
                     for (uid, day) in named {
                         if !state.missing.contains(uid) {
-                            data.push_str(&format!("* 1 FETCH (UID {uid} INTERNALDATE \"{day:02}-Sep-2026 12:00:00 +0000\")\r\n"));
+                            let _ = write!(
+                                data,
+                                "* 1 FETCH (UID {uid} INTERNALDATE \"{day:02}-Sep-2026 12:00:00 +0000\")\r\n"
+                            );
                         }
                     }
                 }
@@ -321,7 +325,7 @@ async fn expired_cache_and_rotated_credentials_rescan_but_uidvalidity_change_req
             .iter_mut()
             .find(|s| s.token == cursor.snapshot)
             .unwrap()
-            .since = Instant::now() - TTL;
+            .since = Instant::now().checked_sub(TTL).unwrap();
     }
     assert_eq!(complete(&p).await.unwrap()["ids"], json!(["3:INBOX"]));
     p["credential"] = json!("synthetic:rotated");

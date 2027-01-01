@@ -4,6 +4,8 @@ fn text(value: &Value) -> &str {
     value.as_str().unwrap_or("")
 }
 
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn count(value: &Value) -> u64 {
     value.as_u64().unwrap_or_else(|| {
         value

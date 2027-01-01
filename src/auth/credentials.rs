@@ -1,4 +1,6 @@
 //! Account-bound keyring resolution used by autonomous backend jobs.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use crate::credentials::{
     self as store, CredentialKey, CredentialKind, Error as StoreError, Secret,
@@ -7,14 +9,14 @@ use crate::credentials::{
 pub(crate) mod m365;
 
 pub fn settings(provider: &str, account: &str) -> Result<Value, &'static str> {
-    settings_with(provider, account, crate::account::raw_registry()?)
+    settings_with(provider, account, &crate::account::raw_registry()?)
 }
 
 pub fn settings_readonly(provider: &str, account: &str) -> Result<Value, &'static str> {
-    settings_with(provider, account, crate::account::raw_registry_readonly()?)
+    settings_with(provider, account, &crate::account::raw_registry_readonly()?)
 }
 
-fn settings_with(provider: &str, account: &str, raw: Value) -> Result<Value, &'static str> {
+fn settings_with(provider: &str, account: &str, raw: &Value) -> Result<Value, &'static str> {
     if !["gmail", "outlook", "imap", "jmap", "m365"].contains(&provider)
         || account.is_empty()
         || account.len() > 1024
@@ -238,9 +240,9 @@ async fn access_token_with(
         )
         .await?;
         tokens.insert(
-            resource.to_owned(),
+            resource.clone(),
             (
-                access.to_owned(),
+                access.clone(),
                 TokenExpiry::after(
                     Duration::from_secs(lifetime),
                     std::time::Instant::now(),
@@ -248,7 +250,7 @@ async fn access_token_with(
                 ),
             ),
         );
-        Ok(access.to_owned())
+        Ok(access.clone())
     })
     .await
 }
@@ -598,7 +600,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn reply(status: u16, token: Value) -> Value {
+    fn reply(status: u16, token: &Value) -> Value {
         json!({"status": status, "body": token.to_string()})
     }
 
@@ -618,8 +620,8 @@ mod tests {
         let requests = std::sync::Mutex::new(Vec::new());
         let rotations = std::sync::Mutex::new(Vec::new());
         let mut replies = std::collections::VecDeque::from([
-            reply(400, unconsented_graph()),
-            reply(200, mail_grant()),
+            reply(400, &unconsented_graph()),
+            reply(200, &mail_grant()),
         ]);
         let answer = refresh_outlook_with(
             "synthetic-client",
@@ -665,7 +667,7 @@ mod tests {
             (
                 Ok(reply(
                     400,
-                    json!({"error":"invalid_grant","error_codes":[70000]}),
+                    &json!({"error":"invalid_grant","error_codes":[70000]}),
                 )),
                 "auth_signed_out",
                 0,
@@ -673,18 +675,18 @@ mod tests {
             (
                 Ok(reply(
                     400,
-                    json!({"error":"invalid_grant","error_codes":[700082]}),
+                    &json!({"error":"invalid_grant","error_codes":[700_082]}),
                 )),
                 "auth_signed_out",
                 0,
             ),
             (
-                Ok(reply(401, json!({"error":"invalid_client"}))),
+                Ok(reply(401, &json!({"error":"invalid_client"}))),
                 "auth_refresh_failed",
                 0,
             ),
             (
-                Ok(reply(503, json!({"error":"temporarily_unavailable"}))),
+                Ok(reply(503, &json!({"error":"temporarily_unavailable"}))),
                 "auth_refresh_failed",
                 0,
             ),
@@ -694,11 +696,11 @@ mod tests {
                 "auth_invalid_response",
                 0,
             ),
-            (Ok(reply(200, malformed)), "auth_invalid_response", 0),
-            (Ok(reply(200, partial)), "auth_refresh_failed", 1),
+            (Ok(reply(200, &malformed)), "auth_invalid_response", 0),
+            (Ok(reply(200, &partial)), "auth_refresh_failed", 1),
         ] {
             let mut replies =
-                std::collections::VecDeque::from([Ok(reply(400, unconsented_graph())), probe]);
+                std::collections::VecDeque::from([Ok(reply(400, &unconsented_graph())), probe]);
             let mut requests = 0;
             let mut writes = 0;
             let result = refresh_outlook_with(
@@ -728,7 +730,7 @@ mod tests {
             ("mail", unconsented_graph(), "auth_signed_out"),
             (
                 "graph",
-                json!({"error":"invalid_grant","error_codes":[700082]}),
+                json!({"error":"invalid_grant","error_codes":[700_082]}),
                 "auth_signed_out",
             ),
             (
@@ -760,7 +762,7 @@ mod tests {
                 |_| {
                     requests += 1;
                     assert_eq!(requests, 1, "unrelated refusals must not probe mail");
-                    let answer = reply(400, response.clone());
+                    let answer = reply(400, &response.clone());
                     async move { Ok(answer) }
                 },
                 |_| async { panic!("a failed response cannot store a token") },
@@ -775,7 +777,7 @@ mod tests {
         let mut refusal = unconsented_graph();
         refusal.as_object_mut().unwrap().remove("error_codes");
         let mut replies =
-            std::collections::VecDeque::from([reply(400, refusal), reply(200, mail_grant())]);
+            std::collections::VecDeque::from([reply(400, &refusal), reply(200, &mail_grant())]);
         let result = refresh_outlook_with(
             "synthetic",
             "original",
@@ -802,9 +804,9 @@ mod tests {
             |_| {
                 calls += 1;
                 let response = if calls == 1 {
-                    reply(400, unconsented_graph())
+                    reply(400, &unconsented_graph())
                 } else {
-                    reply(200, mail_grant())
+                    reply(200, &mail_grant())
                 };
                 async move {
                     tokio::time::sleep(Duration::from_secs(12)).await;
@@ -821,14 +823,6 @@ mod tests {
 
     #[tokio::test]
     async fn device_grant_store_waits_for_an_older_probe_rotation() {
-        if crate::mail::tests::isolated() {
-            return;
-        }
-        let account = "outlook:consent-race@example.org";
-        let _fixture = crate::mail::tests::account_fixture(json!({"version":1,
-            "activeId":account,"accounts":[{"provider":"outlook","email":"consent-race@example.org",
-            "clientId":"synthetic-client","imap":{"tenant":""}}]}));
-        let key = outlook_key("synthetic-client", account);
         struct RecordingStore {
             key: CredentialKey,
             writes: std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
@@ -847,6 +841,14 @@ mod tests {
                 panic!("grant replacement cannot delete a credential")
             }
         }
+        if crate::mail::tests::isolated() {
+            return;
+        }
+        let account = "outlook:consent-race@example.org";
+        let _fixture = crate::mail::tests::account_fixture(json!({"version":1,
+            "activeId":account,"accounts":[{"provider":"outlook","email":"consent-race@example.org",
+            "clientId":"synthetic-client","imap":{"tenant":""}}]}));
+        let key = outlook_key("synthetic-client", account);
         let writes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let _store = store::tests::isolated_store(RecordingStore {
             key: key.clone(),
@@ -911,20 +913,9 @@ mod tests {
     }
 
     #[tokio::test]
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     async fn outer_cancellation_cannot_release_a_lane_during_native_rotation() {
-        if crate::mail::tests::isolated() {
-            return;
-        }
-        let account = "outlook:cancelled-probe@example.org";
-        let _fixture = crate::mail::tests::account_fixture(json!({"version":1,
-            "activeId":account,"accounts":[{"provider":"outlook","email":"cancelled-probe@example.org",
-            "clientId":"synthetic-client","imap":{"tenant":"consumers"}}]}));
-        let key = outlook_key("synthetic-client", account);
-        let writes = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<u8>>::new()));
-        let release =
-            std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
-        let finished = std::sync::Arc::new(tokio::sync::Notify::new());
-        let (started, started_rx) = tokio::sync::oneshot::channel();
         struct BlockedStore {
             key: CredentialKey,
             writes: std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
@@ -962,6 +953,19 @@ mod tests {
                 Ok(())
             }
         }
+        if crate::mail::tests::isolated() {
+            return;
+        }
+        let account = "outlook:cancelled-probe@example.org";
+        let _fixture = crate::mail::tests::account_fixture(json!({"version":1,
+            "activeId":account,"accounts":[{"provider":"outlook","email":"cancelled-probe@example.org",
+            "clientId":"synthetic-client","imap":{"tenant":"consumers"}}]}));
+        let key = outlook_key("synthetic-client", account);
+        let writes = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<u8>>::new()));
+        let release =
+            std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+        let finished = std::sync::Arc::new(tokio::sync::Notify::new());
+        let (started, started_rx) = tokio::sync::oneshot::channel();
         let _store = store::tests::isolated_store(BlockedStore {
             key: key.clone(),
             writes: writes.clone(),
@@ -1031,7 +1035,7 @@ mod tests {
                 assert!(body.contains("refresh_token=graph-device-refresh"));
                 let response = reply(
                     200,
-                    json!({"access_token":"graph-token", "expires_in":3600,
+                    &json!({"access_token":"graph-token", "expires_in":3600,
                 "refresh_token":"graph-rotated", "scope":"Mail.Send Calendars.ReadWrite"}),
                 );
                 async move { Ok(response) }
@@ -1081,7 +1085,7 @@ mod tests {
                 calls += 1;
                 let response = reply(
                     200,
-                    json!({"access_token":"graph-token", "expires_in":3600,
+                    &json!({"access_token":"graph-token", "expires_in":3600,
                 "refresh_token":"graph-rotated", "scope":scope("graph").unwrap()}),
                 );
                 async move { Ok(response) }
@@ -1153,7 +1157,7 @@ mod tests {
     #[test]
     fn outlook_cache_expires_after_long_suspend() {
         let monotonic = std::time::Instant::now();
-        let wall = std::time::UNIX_EPOCH + Duration::from_secs(100000);
+        let wall = std::time::UNIX_EPOCH + Duration::from_secs(100_000);
         let expiry = expiry_at(monotonic, wall, 3600);
         let tokens = Tokens::from([
             ("mail".into(), ("mail-token".into(), expiry)),
@@ -1167,7 +1171,7 @@ mod tests {
                     &tokens,
                     resource,
                     monotonic + Duration::from_secs(10),
-                    wall + Duration::from_secs(5 * 3600)
+                    wall + Duration::from_hours(5)
                 )
                 .is_none()
             );
@@ -1177,7 +1181,7 @@ mod tests {
     #[test]
     fn outlook_cache_handles_forward_and_backward_wall_clock_changes() {
         let monotonic = std::time::Instant::now();
-        let wall = std::time::UNIX_EPOCH + Duration::from_secs(100000);
+        let wall = std::time::UNIX_EPOCH + Duration::from_secs(100_000);
         let tokens = Tokens::from([(
             "mail".into(),
             ("token".into(), expiry_at(monotonic, wall, 3600)),
@@ -1207,7 +1211,7 @@ mod tests {
     #[test]
     fn outlook_cache_preserves_each_resources_real_remaining_lifetime() {
         let monotonic = std::time::Instant::now();
-        let wall = std::time::UNIX_EPOCH + Duration::from_secs(100000);
+        let wall = std::time::UNIX_EPOCH + Duration::from_secs(100_000);
         let tokens = Tokens::from([
             (
                 "mail".into(),
@@ -1261,7 +1265,7 @@ mod tests {
     #[test]
     fn outlook_cache_keeps_the_sixty_second_refresh_margin_for_both_clocks() {
         let monotonic = std::time::Instant::now();
-        let wall = std::time::UNIX_EPOCH + Duration::from_secs(100000);
+        let wall = std::time::UNIX_EPOCH + Duration::from_secs(100_000);
         for lifetime in [0, 59, 60, 61, 3600, 86400] {
             let expiry = expiry_at(monotonic, wall, lifetime);
             assert_eq!(
@@ -1282,12 +1286,8 @@ mod tests {
             "mail".into(),
             ("token".into(), expiry_at(monotonic, wall, 3600)),
         )]);
-        assert!(
-            cached_token(&tokens, "mail", monotonic + Duration::from_secs(3540), wall).is_none()
-        );
-        assert!(
-            cached_token(&tokens, "mail", monotonic, wall + Duration::from_secs(3540)).is_none()
-        );
+        assert!(cached_token(&tokens, "mail", monotonic + Duration::from_mins(59), wall).is_none());
+        assert!(cached_token(&tokens, "mail", monotonic, wall + Duration::from_mins(59)).is_none());
         assert!(
             cached_token(
                 &tokens,
@@ -1318,7 +1318,7 @@ mod tests {
         let calls = calls.lock().unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, key);
-        assert!(calls[0].1.as_slice() == b"rotated-synthetic");
+        assert_eq!(calls[0].1.as_slice(), b"rotated-synthetic");
     }
     #[tokio::test]
     async fn invalidation_waits_for_rotation_without_opening_another_refresh_lane() {
@@ -1395,7 +1395,7 @@ mod tests {
                 },
             }
         );
-        assert!(calls[0].1.as_slice() == synthetic.as_bytes());
+        assert_eq!(calls[0].1.as_slice(), synthetic.as_bytes());
     }
     #[tokio::test]
     async fn invalid_google_grant_never_invokes_keyring() {

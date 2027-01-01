@@ -5,12 +5,13 @@ use serde_json::{Value, json};
 use std::sync::LazyLock;
 pub const MAX_HTML_BYTES: usize = 256 * 1024;
 pub const MAX_IMAGE_BYTES: usize = 512 * 1024;
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn limit(options: &Value, key: &str, default: usize) -> usize {
     options[key]
         .as_f64()
         .filter(|v| v.is_finite() && *v != 0.0)
-        .map(|v| v.floor().max(1.0) as usize)
-        .unwrap_or(default)
+        .map_or(default, |v| v.floor().max(1.0) as usize)
 }
 fn clean(data: &str) -> String {
     data.chars()
@@ -30,11 +31,11 @@ fn prefix(data: &str, count: usize) -> Vec<u8> {
             b'/' => 63,
             _ => break,
         };
-        value = value.wrapping_shl(6) | digit as u32;
+        value = value.wrapping_shl(6) | u32::from(digit);
         bits += 6;
         if bits >= 8 {
             bits -= 8;
-            bytes.push((value >> bits) as u8);
+            bytes.push((value >> bits).to_le_bytes()[0]);
             if bytes.len() >= count {
                 break;
             }
@@ -64,6 +65,12 @@ fn base64_bytes(data: &str) -> usize {
         usize::from(s.ends_with('='))
     })
 }
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
 pub fn import_image(data: &str, options: &Value) -> Value {
     let mime = raster_kind(data);
     if mime.is_empty() {
@@ -154,7 +161,7 @@ fn prune(node: &mut Node, ctx: &mut Context) {
                     ctx.dropped += 1;
                     return false;
                 }
-                ctx.images += 1
+                ctx.images += 1;
             }
             true
         });
@@ -189,7 +196,9 @@ pub fn import_html(source: &str, options: &Value) -> Result<Value, &'static str>
         &json!({"allowRemoteImages":false,"keepColors":true}),
     )?;
     let mut ctx = Context {
-        dropped: source_removals(source) + cleaned["blockedImages"].as_u64().unwrap_or(0) as usize,
+        dropped: source_removals(source).saturating_add(
+            usize::try_from(cleaned["blockedImages"].as_u64().unwrap_or(0)).unwrap_or(usize::MAX),
+        ),
         images: 0,
         image_limit: limit(options, "maxImageBytes", MAX_IMAGE_BYTES),
     };
@@ -235,13 +244,13 @@ pub fn import_note(result: &Value) -> String {
         parts.push(format!(
             "{images} image{}",
             if images == 1 { "" } else { "s" }
-        ))
+        ));
     }
     if dropped > 0 {
         parts.push(format!(
             "{dropped} unsafe or unsupported part{} removed",
             if dropped == 1 { "" } else { "s" }
-        ))
+        ));
     }
     if parts.is_empty() {
         "Imported".into()
@@ -254,7 +263,7 @@ mod tests {
     use super::*;
     #[test]
     fn rejects_non_raster_and_bounds_source() {
-        assert!(!data_image_ok("data:image/png;base64,PHN2Zz4=", 512000));
+        assert!(!data_image_ok("data:image/png;base64,PHN2Zz4=", 512_000));
         assert!(!data_image_ok("data:image/png;base64,iVBORw0KGgoAAA==", 1));
         assert_ne!(
             import_html(&"a".repeat(MAX_HTML_BYTES + 1), &Value::Null).unwrap()["problem"],

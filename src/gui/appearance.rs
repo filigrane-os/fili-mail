@@ -49,10 +49,11 @@ pub fn watch(mut changed: impl FnMut(bool)) {
         let Ok((ns, key, value)) = msg.body().deserialize::<(String, String, OwnedValue)>() else {
             continue;
         };
-        if ns == NAMESPACE && key == KEY {
-            if let Some(light) = is_light(&value) {
-                changed(light);
-            }
+        if ns == NAMESPACE
+            && key == KEY
+            && let Some(light) = is_light(&value)
+        {
+            changed(light);
         }
     }
 }

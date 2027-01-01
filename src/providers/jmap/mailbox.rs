@@ -1,6 +1,9 @@
 //! High-level mailbox operations own credentials, session state and protocol.
 use super::query::string;
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
+use std::fmt::Write as _;
 use std::sync::Arc;
 use tokio::sync::Mutex as AsyncMutex;
 pub(super) const CORE: &str = "urn:ietf:params:jmap:core";
@@ -91,8 +94,7 @@ impl Cache {
     }
     pub(super) fn insert(&mut self, id: String, value: Value) {
         let size = serde_json::to_vec(&value)
-            .map(|v| v.len())
-            .unwrap_or(CACHE_BYTES)
+            .map_or(CACHE_BYTES, |v| v.len())
             .saturating_mul(4)
             .saturating_add(id.len() * 4 + 128);
         if size > CACHE_BYTES {
@@ -125,8 +127,7 @@ impl Snapshot {
         self.document["capabilities"][CORE][name]
             .as_u64()
             .filter(|n| *n > 0)
-            .map(|n| n.min(4096) as usize)
-            .unwrap_or(fallback)
+            .map_or(fallback, |n| n.min(4096) as usize)
     }
 }
 impl Session {
@@ -220,6 +221,8 @@ impl Session {
         Ok(availability)
     }
 
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     pub(super) async fn action_rows(
         &self,
         context: &Context,
@@ -510,10 +513,11 @@ impl Session {
                 Some(body.to_string()),
             )
             .await?;
-        snapshot.boxes = argument(&result, "0", "Mailbox/get")?["list"]
-            .as_array()
-            .ok_or("jmap_invalid_response")?
-            .clone();
+        snapshot.boxes.clone_from(
+            argument(&result, "0", "Mailbox/get")?["list"]
+                .as_array()
+                .ok_or("jmap_invalid_response")?,
+        );
         snapshot.roles = query::roles(&snapshot.boxes);
         *held = Some(snapshot.clone());
         Ok(snapshot)
@@ -637,6 +641,8 @@ impl Session {
         }
         result
     }
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     async fn native_inner(&self, method: &str, params: &Value) -> Result<Value, &'static str> {
         if ![
             "jmap.profile",
@@ -809,7 +815,7 @@ pub(super) fn fill(template: &str, values: &[(&str, &str)]) -> String {
             if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
                 encoded.push(b as char);
             } else {
-                encoded.push_str(&format!("%{b:02X}"));
+                let _ = write!(encoded, "%{b:02X}");
             }
         }
         result = result.replace(&format!("{{{key}}}"), &encoded);

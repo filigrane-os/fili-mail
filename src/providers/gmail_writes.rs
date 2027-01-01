@@ -1,5 +1,7 @@
 //! Gmail mutation planning and bounded draft lookup. A mutation is resent only
 //! when Gmail refused it for rate limiting, never after a timeout.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use reqwest::Method;
 
@@ -159,7 +161,7 @@ fn plan(method: &str, params: &Value) -> Result<Plan, &'static str> {
                 "messages".into(),
                 field(params, "id", true)?.into(),
                 method.strip_prefix("gmail.").unwrap().into(),
-            ]
+            ];
         }
         "gmail.send" => {
             result.path = vec!["messages".into(), "send".into()];

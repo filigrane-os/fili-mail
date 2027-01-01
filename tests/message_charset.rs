@@ -5,6 +5,7 @@ use base64::{
 };
 use fili_mail::{backend, message};
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 
 const GREETING: &str = "Добрый день!";
 // Independently fixed bytes, not produced by the decoder being tested.
@@ -13,7 +14,12 @@ const GB2312: &[u8] =
     b"\xa7\xa5\xa7\xe0\xa7\xd2\xa7\xe2\xa7\xed\xa7\xdb \xa7\xd5\xa7\xd6\xa7\xdf\xa7\xee!";
 
 fn qp(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("={byte:02X}")).collect()
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 3), |mut out, byte| {
+            let _ = write!(out, "={byte:02X}");
+            out
+        })
 }
 
 fn call(method: &str, params: &Value) -> Value {
@@ -209,6 +215,12 @@ fn config_root(root: &std::path::Path) -> std::path::PathBuf {
 #[cfg(unix)]
 #[test]
 fn cached_reader_redecodes_original_octets_instead_of_reusing_mojibake() {
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
     use std::{
         fs,
         io::Write,
@@ -227,12 +239,6 @@ fn cached_reader_redecodes_original_octets_instead_of_reusing_mojibake() {
     ));
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-    struct Cleanup(std::path::PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
     let _cleanup = Cleanup(root.clone());
     let config = config_root(&root);
     let registry = config.join("fili-mail/accounts.json");

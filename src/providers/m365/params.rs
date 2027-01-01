@@ -33,12 +33,12 @@ pub(super) fn optional<'a>(map: Fields<'a>, key: &str) -> Result<Option<&'a str>
     }
 }
 
-pub(super) fn account<'a>(map: Fields<'a>) -> Result<&'a str, &'static str> {
+pub(super) fn account(map: Fields<'_>) -> Result<&str, &'static str> {
     ids::account_id(text(map, "accountId")?)
 }
 
 /// `requestToken`: absent, or 1 to 128 bytes without control characters.
-pub(super) fn request_token<'a>(map: Fields<'a>) -> Result<Option<&'a str>, &'static str> {
+pub(super) fn request_token(map: Fields<'_>) -> Result<Option<&str>, &'static str> {
     optional(map, "requestToken")?
         .map(|token| {
             (!token.is_empty() && token.len() <= 128 && !token.chars().any(char::is_control))
@@ -96,7 +96,7 @@ pub(super) fn bounded(map: Fields, key: &str, low: u64, high: u64) -> Result<usi
     map.get(key)
         .and_then(Value::as_u64)
         .filter(|n| (low..=high).contains(n))
-        .map(|n| n as usize)
+        .and_then(|n| usize::try_from(n).ok())
         .ok_or(INVALID)
 }
 

@@ -1,3 +1,5 @@
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 
 #[derive(Default)]
@@ -12,7 +14,7 @@ impl State {
     fn target(&mut self) -> &mut Vec<Node> {
         let mut out = &mut self.inline;
         for _ in 0..self.chain.len() {
-            out = &mut out.last_mut().unwrap().children
+            out = &mut out.last_mut().unwrap().children;
         }
         out
     }
@@ -22,11 +24,11 @@ impl State {
         }
         let target = self.target();
         if let Some(n) = target.last_mut().filter(|n| n.kind == "text") {
-            n.text.push(' ')
+            n.text.push(' ');
         } else {
-            target.push(Node::text(" "))
+            target.push(Node::text(" "));
         }
-        self.pending = false
+        self.pending = false;
     }
     fn open(&mut self, n: Node) -> bool {
         if self.chain.len() >= 8 {
@@ -45,23 +47,23 @@ impl State {
         let core = value.trim_matches(' ');
         if core.is_empty() {
             if self.filled {
-                self.pending = true
+                self.pending = true;
             }
             return;
         }
         if value.starts_with(' ') && self.filled {
-            self.pending = true
+            self.pending = true;
         }
         let lead = if self.pending && self.filled { " " } else { "" };
         let text = format!("{lead}{core}");
         let target = self.target();
         if let Some(n) = target.last_mut().filter(|n| n.kind == "text") {
-            n.text.push_str(&text)
+            n.text.push_str(&text);
         } else {
-            target.push(Node::text(&text))
+            target.push(Node::text(&text));
         }
         self.filled = true;
-        self.pending = value.ends_with(' ')
+        self.pending = value.ends_with(' ');
     }
     fn br(&mut self) {
         if !self.filled {
@@ -72,7 +74,7 @@ impl State {
             return;
         }
         target.push(Node::element("br"));
-        self.pending = false
+        self.pending = false;
     }
     fn flush(&mut self, name: &str) {
         let content = std::mem::take(&mut self.inline);
@@ -85,7 +87,7 @@ impl State {
         if meaningful(&content) {
             let mut n = Node::element(name);
             n.children = trimmed(content);
-            self.blocks.push(n)
+            self.blocks.push(n);
         }
     }
 }
@@ -174,14 +176,16 @@ fn hidden_reader(n: &Node) -> bool {
         }
         if name == "max-height" && re!(r"(?i)^\s*0(\.0+)?\s*(px|pt|em|rem|%)?\s*$").is_match(&value)
         {
-            zero = true
+            zero = true;
         }
         if name == "overflow" && re!(r"(?i)^\s*hidden\b").is_match(&value) {
-            clip = true
+            clip = true;
         }
     }
     zero && clip
 }
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn dimension(n: &Node, key: &str) -> usize {
     let raw = n.attr(key);
     let mut value = if re!(r"^\s*\d+(?:\.\d+)?\s*$").is_match(raw) {
@@ -194,14 +198,14 @@ fn dimension(n: &Node, key: &str) -> usize {
             if k == key
                 && let Some(c) = re!(r"(?i)^\s*(\d+(?:\.\d+)?)px\s*$").captures(&v)
             {
-                value = c[1].parse().unwrap_or(0.0)
+                value = c[1].parse().unwrap_or(0.0);
             }
         }
     }
-    if !(2.0..=640.0).contains(&value) || value == 2.0 {
-        0
-    } else {
+    if value > 2.0 && value <= 640.0 {
         value.round() as usize
+    } else {
+        0
     }
 }
 fn image(n: &Node, s: &mut State, ctx: &mut Images<'_>) {
@@ -223,17 +227,17 @@ fn image(n: &Node, s: &mut State, ctx: &mut Images<'_>) {
         && ctx.admit(&rendered)
     {
         if kind == "remote" {
-            ctx.kept += 1
+            ctx.kept += 1;
         }
         s.space();
         let mut out = Node::element("img");
         out.set("src", &rendered);
         let (w, h) = (dimension(n, "width"), dimension(n, "height"));
         if w > 0 {
-            out.set("width", &w.to_string())
+            out.set("width", &w.to_string());
         }
         if h > 0 && w > 0 && w <= 96 && h <= 96 {
-            out.set("height", &h.to_string())
+            out.set("height", &h.to_string());
         }
         s.target().push(out);
         s.filled = true;
@@ -241,13 +245,13 @@ fn image(n: &Node, s: &mut State, ctx: &mut Images<'_>) {
         return;
     }
     if kind == "remote" && (!ctx.allowed() || rendered.is_empty()) {
-        ctx.blocked += 1
+        ctx.blocked += 1;
     }
     let alt = source_space(&tree::escape_text(&decode(n.attr("alt"))));
     if !alt.trim().is_empty() {
-        s.text(alt.trim())
+        s.text(alt.trim());
     } else if kind == "remote" && n.has("src") && !n.has("alt") {
-        s.text("[image]")
+        s.text("[image]");
     }
 }
 fn heading(n: &Node) -> String {
@@ -297,17 +301,17 @@ fn build_heading(
     if eligible {
         for b in &blocks {
             if !content.is_empty() {
-                content.push(Node::text(" "))
+                content.push(Node::text(" "));
             }
-            content.extend(b.children.clone())
+            content.extend(b.children.clone());
         }
     }
     if content.is_empty() || length(&content) > 120 {
-        s.blocks.extend(blocks)
+        s.blocks.extend(blocks);
     } else {
         let mut out = Node::element(tag);
         out.children = content;
-        s.blocks.push(out)
+        s.blocks.push(out);
     }
 }
 fn text_of(n: &Node) -> String {
@@ -350,7 +354,7 @@ fn data_table(n: &Node, ctx: &mut Images<'_>) -> Option<Node> {
             return None;
         }
         if !cells.is_empty() {
-            grid.push(cells)
+            grid.push(cells);
         }
     }
     let columns = grid.iter().map(Vec::len).max().unwrap_or(0);
@@ -373,9 +377,9 @@ fn data_table(n: &Node, ctx: &mut Images<'_>) -> Option<Node> {
         for c in r {
             let mut cell = Node::element(&c.name);
             cell.children = inline_or_blocks(build(c, ctx, false));
-            row.children.push(cell)
+            row.children.push(cell);
         }
-        out.children.push(row)
+        out.children.push(row);
     }
     Some(out)
 }
@@ -392,7 +396,7 @@ fn row(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) -> bool {
             return false;
         }
         if !furniture(c) {
-            cells.push(c)
+            cells.push(c);
         }
     }
     let built = cells
@@ -409,9 +413,9 @@ fn row(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) -> bool {
                 continue;
             }
             if !line.is_empty() {
-                line.push(Node::text(" "))
+                line.push(Node::text(" "));
             }
-            line.extend(b[0].children.clone())
+            line.extend(b[0].children.clone());
         }
     }
     s.flush("p");
@@ -419,11 +423,11 @@ fn row(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) -> bool {
         if !line.is_empty() {
             let mut p = Node::element("p");
             p.children = trimmed(line);
-            s.blocks.push(p)
+            s.blocks.push(p);
         }
     } else {
         for b in built {
-            s.blocks.extend(b)
+            s.blocks.extend(b);
         }
     }
     true
@@ -440,7 +444,7 @@ fn list_items(n: &Node, list: &mut Node, ctx: &mut Images<'_>, tables: bool) {
         let mut item = Node::element("li");
         item.children = inline_or_blocks(build(c, ctx, tables));
         if !item.children.is_empty() {
-            list.children.push(item)
+            list.children.push(item);
         }
     }
 }
@@ -448,7 +452,7 @@ fn pre_text(n: &Node, out: &mut String) {
     for c in &n.children {
         if c.kind == "text" {
             if !c.raw {
-                out.push_str(&c.text)
+                out.push_str(&c.text);
             }
             continue;
         }
@@ -456,21 +460,23 @@ fn pre_text(n: &Node, out: &mut String) {
             continue;
         }
         if c.name == "br" {
-            out.push('\n')
+            out.push('\n');
         } else {
-            pre_text(c, out)
+            pre_text(c, out);
         }
     }
 }
 fn walk(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) {
     for c in &n.children {
-        node(c, s, ctx, tables)
+        node(c, s, ctx, tables);
     }
 }
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 fn node(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) {
     if n.kind == "text" {
         if !n.raw {
-            s.text(&n.text)
+            s.text(&n.text);
         }
         return;
     }
@@ -483,7 +489,7 @@ fn node(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) {
         "img" => image(n, s, ctx),
         "hr" => {
             s.flush("p");
-            s.blocks.push(Node::element("hr"))
+            s.blocks.push(Node::element("hr"));
         }
         "a" => {
             let raw = n.attr("href");
@@ -492,7 +498,7 @@ fn node(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) {
                 || !safe_href(&norm)
                 || (!norm.to_ascii_lowercase().starts_with("mailto:") && !is_public_url(raw))
             {
-                walk(n, s, ctx, tables)
+                walk(n, s, ctx, tables);
             } else {
                 let mut link = Node::element("a");
                 link.set("href", raw);
@@ -524,7 +530,7 @@ fn node(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) {
             if !text.is_empty() {
                 let mut out = Node::element("pre");
                 out.children.push(Node::text(text));
-                s.blocks.push(out)
+                s.blocks.push(out);
             }
         }
         "ul" | "ol" => {
@@ -533,9 +539,9 @@ fn node(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) {
             list_items(n, &mut list, ctx, tables);
             if list.children.is_empty() {
                 walk(n, s, ctx, tables);
-                s.flush("p")
+                s.flush("p");
             } else {
-                s.blocks.push(list)
+                s.blocks.push(list);
             }
         }
         "blockquote" => {
@@ -544,7 +550,7 @@ fn node(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) {
             if !blocks.is_empty() {
                 let mut quote = Node::element("blockquote");
                 quote.children = blocks;
-                s.blocks.push(quote)
+                s.blocks.push(quote);
             }
         }
         "table" => {
@@ -557,7 +563,7 @@ fn node(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) {
                 return;
             }
             walk(n, s, ctx, tables);
-            s.flush("p")
+            s.flush("p");
         }
         _ => {
             if name == "tr" && s.chain.is_empty() && row(n, s, ctx, tables) {
@@ -595,15 +601,15 @@ fn node(n: &Node, s: &mut State, ctx: &mut Images<'_>, tables: bool) {
                 } else {
                     String::new()
                 };
-                if !inferred.is_empty() {
-                    build_heading(n, s, ctx, tables, &inferred, true)
-                } else {
+                if inferred.is_empty() {
                     s.flush("p");
                     walk(n, s, ctx, tables);
-                    s.flush("p")
+                    s.flush("p");
+                } else {
+                    build_heading(n, s, ctx, tables, &inferred, true);
                 }
             } else {
-                walk(n, s, ctx, tables)
+                walk(n, s, ctx, tables);
             }
         }
     }
@@ -629,13 +635,13 @@ fn small_images(nodes: &[Node]) -> usize {
             if w <= 2.0 || w > 96.0 || h > 96.0 {
                 return 0;
             }
-            count += 1
+            count += 1;
         } else if n.name == "a" {
             let child = small_images(&n.children);
             if child == 0 {
                 return 0;
             }
-            count += child
+            count += child;
         } else {
             return 0;
         }
@@ -685,9 +691,9 @@ fn tidy(blocks: Vec<Node>) -> Vec<Node> {
         {
             let last = out.last_mut().unwrap();
             last.children.push(Node::text(" "));
-            last.children.extend(block.children)
+            last.children.extend(block.children);
         } else {
-            out.push(block)
+            out.push(block);
         }
     }
     while out.last().is_some_and(|n| n.name == "hr") {

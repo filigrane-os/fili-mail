@@ -67,8 +67,7 @@ fn mailbox(summary: &Value, view: &str, boxes: &Value) -> String {
     ]
     .into_iter()
     .find(|(label, _)| rows(&summary["labelIds"]).contains(&json!(label)))
-    .map(|(_, key)| key)
-    .unwrap_or("");
+    .map_or("", |(_, key)| key);
     if key.is_empty() || key == view {
         return String::new();
     }
@@ -78,7 +77,7 @@ fn mailbox(summary: &Value, view: &str, boxes: &Value) -> String {
         .map(|b| text(&b["label"]))
         .unwrap_or_default()
 }
-fn project(thread: Value, summaries: Value, p: &Value) -> Result<Value, &'static str> {
+fn project(thread: &Value, summaries: &Value, p: &Value) -> Result<Value, &'static str> {
     let mut budget = serde_json::to_vec(&thread)
         .map_err(|_| "invalid_params")?
         .len()
@@ -201,7 +200,7 @@ pub fn request(p: &Value) -> Result<Value, &'static str> {
     if rows(&thread["memberIds"]).len() > 2000 || summaries.as_object().unwrap().len() > 2000 {
         return Err("conversation_limit");
     }
-    let result = project(thread, summaries, p)?;
+    let result = project(&thread, &summaries, p)?;
     if serde_json::to_vec(&result)
         .map_err(|_| "invalid_params")?
         .len()

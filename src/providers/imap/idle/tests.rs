@@ -398,7 +398,7 @@ async fn a_first_session_after_failed_attempts_asks_for_a_check() {
                 &changed,
                 FAST,
             )
-            .await
+            .await;
         }
     });
     woken(&changed).await;

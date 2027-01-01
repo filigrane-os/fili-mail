@@ -21,20 +21,29 @@ TARGET_DIR ?= $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)
 QMAKE ?= $(firstword $(wildcard /usr/lib/qt6/bin/qmake6 /usr/lib64/qt6/bin/qmake6 /usr/lib/qt6/bin/qmake /usr/lib64/qt6/bin/qmake) $(shell command -v qmake6 qmake-qt6 2>/dev/null))
 export QMAKE
 
-.PHONY: all build dev run test install install-data uninstall
+.PHONY: all build check dev run test install install-data uninstall
 
 all: build
 
 build:
 	$(CARGO) build --release --locked
 
+# Formatting and clippy (pedantic + perf, from [lints] in Cargo.toml), with the window and without it as the tests build.
+check:
+	$(CARGO) fmt --all --check
+	$(CARGO) clippy --release --locked --all-targets -- -D warnings
+	$(CARGO) clippy --locked --all-targets --no-default-features --features integration-test-credentials -- -D warnings
+
 # The engine tests link without Qt. They run in debug with the test credential store: the integration tests of tests/cli.rs
 # need it (it refuses release builds), otherwise they look for a Secret Service and stop at auth_signed_out.
+# The agent feature (not in the default build) is checked too, so that it cannot stop compiling unseen.
 test:
+	$(CARGO) check --locked --no-default-features --features agent
 	$(CARGO) test --locked --no-default-features --features integration-test-credentials
 	python3 -I scripts/check-kit-qml.py
 	python3 -I scripts/check-compose-keys.py
 	python3 -I scripts/check-compose-drop.py
+	python3 -I scripts/check-send-now.py
 	python3 -I scripts/check-i18n.py
 	python3 -I scripts/check-shell-menu.py
 	python3 -I scripts/fili-api-lint --app .
@@ -58,7 +67,7 @@ uninstall:
 	rm -f $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/fili-mail.svg
 	rm -rf $(DESTDIR)$(DATADIR)/licenses/fili-mail
 	rm -rf $(DESTDIR)$(DATADIR)/filigrane/shell/fili-bar/mail
-	rm -f $(DESTDIR)$(DATADIR)/filigrane/shell/ctl/fili-mail.json $(DESTDIR)$(DATADIR)/filigrane/shell/appmenu/fili-mail.json $(DESTDIR)$(DATADIR)/filigrane/shell/lia/fili-mail.md $(DESTDIR)$(DATADIR)/filigrane/shell/contacts/fili-mail.toml $(DESTDIR)$(DATADIR)/filigrane/shell/share/fili-mail.toml
+	rm -f $(DESTDIR)$(DATADIR)/filigrane/shell/ctl/fili-mail.json $(DESTDIR)$(DATADIR)/filigrane/shell/appmenu/fili-mail.json $(DESTDIR)$(DATADIR)/filigrane/shell/lia/fili-mail.md $(DESTDIR)$(DATADIR)/filigrane/shell/contacts/fili-mail.toml $(DESTDIR)$(DATADIR)/filigrane/shell/share/fili-mail.toml $(DESTDIR)$(DATADIR)/filigrane/shell/firewall/fili-mail.toml
 
 # Development. `make dev` builds without link-time optimisation (target/fast); `make run` starts that build with the QML read from the source folders,
 # so after a change of a .qml file just run it again, no build. `make run ARGS=...`.

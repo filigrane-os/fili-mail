@@ -16,7 +16,7 @@ pub(crate) fn addresses(
             match item {
                 MailAddr::Single(single) => out.push(single.addr.clone()),
                 MailAddr::Group(group) => {
-                    out.extend(group.addrs.iter().map(|single| single.addr.clone()))
+                    out.extend(group.addrs.iter().map(|single| single.addr.clone()));
                 }
             }
         }

@@ -6,6 +6,7 @@
 //! `date`, `text` (true: the plain text is what the reader shows), `body`, `rich`, `html`, `attachments` (file names).
 //! The HTML is already sanitised by the engine (no script, no remote pictures unless the user allowed them).
 use serde_json::Value;
+use std::fmt::Write as _;
 
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -78,19 +79,21 @@ fn block(message: &Value, labels: &Value) -> String {
     ] {
         let value = people(&message[name]);
         if !value.is_empty() {
-            out.push_str(&format!(
-                "<tr><th>{}</th><td>{value}</td></tr>\n",
+            let _ = writeln!(
+                out,
+                "<tr><th>{}</th><td>{value}</td></tr>",
                 label(key, fallback)
-            ));
+            );
         }
     }
     let date = message["date"].as_str().unwrap_or("").trim();
     if !date.is_empty() {
-        out.push_str(&format!(
-            "<tr><th>{}</th><td>{}</td></tr>\n",
+        let _ = writeln!(
+            out,
+            "<tr><th>{}</th><td>{}</td></tr>",
             label("date", "Date"),
             escape(date)
-        ));
+        );
     }
     out.push_str("</table>\n");
 
@@ -102,10 +105,11 @@ fn block(message: &Value, labels: &Value) -> String {
     } else if !plain_shown && !rich.trim().is_empty() {
         out.push_str(inner(rich));
     } else {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "<pre>{}</pre>",
             escape(message["body"].as_str().unwrap_or(""))
-        ));
+        );
     }
 
     let files: Vec<String> = message["attachments"]
@@ -116,11 +120,12 @@ fn block(message: &Value, labels: &Value) -> String {
         .map(escape)
         .collect();
     if !files.is_empty() {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n<p class=\"fili-muted\">{}: {}</p>",
             label("attachments", "Attachments"),
             files.join(", ")
-        ));
+        );
     }
     out
 }

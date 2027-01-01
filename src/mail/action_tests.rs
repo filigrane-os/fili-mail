@@ -208,7 +208,7 @@ async fn provider_id_validation_preserves_valid_opaque_spelling() {
         let rows: Vec<_> = ids.iter().map(|id| row(id)).collect();
         let preview = super::action::dry_run(
             &request(provider, "read", &ids),
-            &lookup(Value::Null, &rows, Default::default()),
+            &lookup(Value::Null, &rows, Arc::default()),
         )
         .await
         .unwrap();
@@ -252,7 +252,7 @@ async fn invalid_provider_ids_in_expanded_targets_cannot_reach_execution() {
         assert_eq!(
             plan_action(
                 &request(provider, "read", &[id]),
-                &lookup(Value::Null, &[expanded], Default::default())
+                &lookup(Value::Null, &[expanded], Arc::default())
             )
             .await
             .unwrap_err(),
@@ -268,7 +268,7 @@ async fn chunk_dispatch_validates_all_plan_targets_before_the_first_provider_cal
     let rows: Vec<_> = refs.iter().map(|id| row(id)).collect();
     let mut plan = plan_action(
         &request(Provider::Imap, "read", &refs),
-        &lookup(Value::Null, &rows, Default::default()),
+        &lookup(Value::Null, &rows, Arc::default()),
     )
     .await
     .unwrap();
@@ -542,7 +542,7 @@ struct RecordingMutation {
 impl RecordingMutation {
     fn new(replies: Vec<Result<Value, &'static str>>) -> Self {
         Self {
-            calls: Default::default(),
+            calls: std::sync::Mutex::default(),
             replies: std::sync::Mutex::new(replies.into()),
         }
     }
@@ -599,7 +599,7 @@ async fn routes_all_supported_actions_using_exact_provider_arguments() {
             let mutation = RecordingMutation::new(vec![Ok(json!({})); 2]);
             let result = super::action::act(
                 &request,
-                &lookup(Value::Null, &rows, Default::default()),
+                &lookup(Value::Null, &rows, Arc::default()),
                 &mutation,
             )
             .await;
@@ -670,14 +670,14 @@ async fn dry_run_and_planning_failures_never_reach_mutations() {
         let mutation = RecordingMutation::new(vec![]);
         let result = super::action::act(
             &request,
-            &lookup(refusals, &[row("m1")], Default::default()),
+            &lookup(refusals, &[row("m1")], Arc::default()),
             &mutation,
         )
         .await;
-        if !execute {
-            assert_eq!(result.unwrap()["executed"], false);
-        } else {
+        if execute {
             assert!(result.is_err());
+        } else {
+            assert_eq!(result.unwrap()["executed"], false);
         }
         assert!(mutation.calls.lock().unwrap().is_empty());
     }
@@ -718,7 +718,7 @@ async fn partial_and_uncertain_results_keep_ids_explicit_without_retrying() {
         let request = request(provider, operation, &["m2", "m1", "m2"]);
         let plan = plan_action(
             &request,
-            &lookup(Value::Null, &[row("m1"), row("m2")], Default::default()),
+            &lookup(Value::Null, &[row("m1"), row("m2")], Arc::default()),
         )
         .await
         .unwrap();
@@ -741,7 +741,7 @@ async fn imap_batches_respect_the_native_limit_and_keep_later_failures_explicit(
         let rows: Vec<_> = refs.iter().map(|id| row(id)).collect();
         let plan = plan_action(
             &request(provider, "read", &refs),
-            &lookup(Value::Null, &rows, Default::default()),
+            &lookup(Value::Null, &rows, Arc::default()),
         )
         .await
         .unwrap();

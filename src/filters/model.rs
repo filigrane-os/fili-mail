@@ -1,6 +1,7 @@
 //! A filter: conditions, an optional delay and actions, kept in `~/.config/filigrane/fili-mail-filters.toml`.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 pub const MAX_FILTERS: usize = 100;
@@ -67,6 +68,9 @@ pub struct Filter {
     /// Account ids; empty: every account
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accounts: Vec<String>,
+    /// The folder whose messages the filter sorts; empty: the inbox. IMAP accounts only
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
     /// "all" (default) or "any" of `when`
     #[serde(default = "all", rename = "match")]
     pub matching: String,
@@ -174,6 +178,9 @@ impl Filter {
         {
             return Err("filter_invalid_name");
         }
+        if self.folder.len() > MAX_TEXT || self.folder.chars().any(char::is_control) {
+            return Err("filter_invalid_folder");
+        }
         if !matches!(self.matching.as_str(), "all" | "any") {
             return Err("filter_invalid_match");
         }
@@ -225,8 +232,20 @@ impl Filter {
                 .expect("an array")
                 .push(serde_json::json!("existing"));
         }
+        if !self.folder.is_empty() {
+            meaning
+                .as_array_mut()
+                .expect("an array")
+                .push(serde_json::json!({ "folder": self.folder }));
+        }
         let digest = Sha256::digest(meaning.to_string().as_bytes());
-        let short: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
+        let short = digest
+            .iter()
+            .take(6)
+            .fold(String::with_capacity(12), |mut out, b| {
+                let _ = write!(out, "{b:02x}");
+                out
+            });
         format!("{}:{short}", self.id)
     }
 

@@ -94,6 +94,8 @@ struct Request {
     if_match: Option<String>,
 }
 
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 fn prepare(params: &Value) -> Result<Request, &'static str> {
     let source = &params["source"];
     let kind = text(source, "kind")?;
@@ -303,7 +305,7 @@ pub fn validate(params: &Value) -> Result<(), &'static str> {
 const VERIFY_BODY: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\
 <D:propfind xmlns:D=\"DAV:\"><D:prop><D:resourcetype/></D:prop></D:propfind>";
 
-/// What `calendar.verify` needs before it may make its one request: a CalDAV
+/// What `calendar.verify` needs before it may make its one request: a `CalDAV`
 /// source under the address rules of every later request, and the password
 /// the caller is about to store, which no keyring holds yet.
 fn verification(params: &Value) -> Result<(Url, String, String), &'static str> {
@@ -317,7 +319,7 @@ fn verification(params: &Value) -> Result<(Url, String, String), &'static str> {
     Ok((url, username, password))
 }
 
-/// Try a CalDAV password against its calendar before anything stores it: one
+/// Try a `CalDAV` password against its calendar before anything stores it: one
 /// PROPFIND at depth 0, with the client, address rules and deadline of the
 /// requests that will follow. The backend reads no keyring here and writes
 /// none; a password the server refuses goes no further than this call.
@@ -370,16 +372,15 @@ async fn verify_with(
     // Redirects are not followed anywhere in calendar HTTP; here one means the
     // address itself needs correcting, which is worth saying before it is saved.
     let message = match status.as_u16() {
-        200..=299 => "calendar_not_found",
+        200..=299 | 404 => "calendar_not_found",
         300..=399 => "calendar_redirected",
         401 | 403 => "calendar_auth_refused",
-        404 => "calendar_not_found",
         _ => "calendar_request_failed",
     };
     Err(diagnostics::http(response, details, message).await)
 }
 
-/// OAuth tokens remain inside Rust; CalDAV credentials are loaded only after
+/// OAuth tokens remain inside Rust; `CalDAV` credentials are loaded only after
 /// validating the exact destination, and redirects are never followed.
 pub async fn call(params: &Value, token: Option<&str>) -> Result<Value, &'static str> {
     tokio::time::timeout(Duration::from_secs(24), call_inner(params, token))
@@ -523,15 +524,12 @@ fn decoded_path(url: &Url) -> Vec<Vec<u8>> {
                     .then(|| std::str::from_utf8(&bytes[i + 1..i + 3]).ok())
                     .flatten()
                     .and_then(|hex| u8::from_str_radix(hex, 16).ok());
-                match decoded {
-                    Some(byte) => {
-                        out.push(byte);
-                        i += 3;
-                    }
-                    None => {
-                        out.push(bytes[i]);
-                        i += 1;
-                    }
+                if let Some(byte) = decoded {
+                    out.push(byte);
+                    i += 3;
+                } else {
+                    out.push(bytes[i]);
+                    i += 1;
                 }
             }
             out

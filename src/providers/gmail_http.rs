@@ -86,7 +86,7 @@ pub async fn refresh(id: &str, secret: &str, token: &str) -> Result<Value, &'sta
     execute(client()?, request, DEADLINE).await
 }
 
-fn http_error(error: reqwest::Error) -> &'static str {
+fn http_error(error: &reqwest::Error) -> &'static str {
     if error.is_timeout() {
         "gmail_timeout"
     } else {
@@ -138,12 +138,12 @@ async fn execute_with_backoff(
         }
         // Jitter from the clock keeps a screen of parallel calls from
         // returning as the same burst that was just refused.
-        let jitter = backoff.as_nanos() as u64 / 2;
+        let jitter = u64::try_from(backoff.as_nanos()).unwrap_or(u64::MAX) / 2;
         let jitter = Duration::from_nanos(
             (std::time::SystemTime::UNIX_EPOCH
                 .elapsed()
-                .map_or(0, |t| t.subsec_nanos() as u64)
-                ^ started.elapsed().subsec_nanos() as u64)
+                .map_or(0, |t| u64::from(t.subsec_nanos()))
+                ^ u64::from(started.elapsed().subsec_nanos()))
                 % jitter.max(1),
         );
         let wait = backoff.saturating_mul(1 << retry) + jitter;
@@ -181,7 +181,7 @@ async fn attempt(
         if let Some(authorization) = request.authorization {
             builder = builder.header(reqwest::header::AUTHORIZATION, authorization);
         }
-        let mut response = builder.send().await.map_err(http_error)?;
+        let mut response = builder.send().await.map_err(|e| http_error(&e))?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             return Err("gmail_unauthorized");
         }
@@ -202,7 +202,7 @@ async fn attempt(
             return Err("gmail_response_too_large");
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(http_error)? {
+        while let Some(chunk) = response.chunk().await.map_err(|e| http_error(&e))? {
             if chunk.len() > MAX_RESPONSE - bytes.len() {
                 return Err("gmail_response_too_large");
             }

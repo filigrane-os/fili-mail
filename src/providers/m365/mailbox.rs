@@ -125,20 +125,19 @@ impl Graph {
                 self.fetch(url, limit, roles, &[]).await?
             }
             Scope::Text(text) => {
-                let url = match &cursor {
-                    Some(cursor) => cursor.link.clone(),
-                    None => {
-                        let top = limit.to_string();
-                        let phrase = format!("\"{text}\"");
-                        url(
-                            &["me", "messages"],
-                            &[
-                                ("$search", &phrase),
-                                ("$top", &top),
-                                ("$select", ROW_SELECT),
-                            ],
-                        )?
-                    }
+                let url = if let Some(cursor) = &cursor {
+                    cursor.link.clone()
+                } else {
+                    let top = limit.to_string();
+                    let phrase = format!("\"{text}\"");
+                    url(
+                        &["me", "messages"],
+                        &[
+                            ("$search", &phrase),
+                            ("$top", &top),
+                            ("$select", ROW_SELECT),
+                        ],
+                    )?
                 };
                 let skip: Vec<&str> = [Role::Trash, Role::Junk]
                     .iter()
@@ -153,8 +152,7 @@ impl Graph {
             (Some(cursor), _) => cursor.estimate,
             (None, Scope::Folder(role)) if !query.flagged => roles
                 .get(role)
-                .map(|f| if query.unread { f.unread } else { f.total })
-                .unwrap_or(fallback)
+                .map_or(fallback, |f| if query.unread { f.unread } else { f.total })
                 .max(fallback),
             _ => fallback,
         }
@@ -454,8 +452,9 @@ pub(super) fn unseal(token: &str, query: &Query) -> Result<Cursor, &'static str>
         .ok_or(INVALID)?;
     let size = value["l"]
         .as_u64()
-        .filter(|l| (1..=MAX_PAGE as u64).contains(l))
-        .ok_or(INVALID)? as usize;
+        .and_then(|l| usize::try_from(l).ok())
+        .filter(|l| (1..=MAX_PAGE).contains(l))
+        .ok_or(INVALID)?;
     if token.len() > MAX_TOKEN || value["q"] != query.canonical() {
         return Err(INVALID);
     }

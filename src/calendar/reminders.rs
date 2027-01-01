@@ -26,7 +26,7 @@ fn validate(params: &Value) -> Result<()> {
     }) {
         return Err("invalid_params");
     }
-    if !params["now"].as_i64().is_some_and(|now| now > 0) {
+    if params["now"].as_i64().is_none_or(|now| now <= 0) {
         return Err("invalid_params");
     }
     match params["operation"].as_str() {
@@ -50,7 +50,7 @@ fn validate(params: &Value) -> Result<()> {
                     }
                 }
                 for field in ["start", "end", "due"] {
-                    if !candidate[field].as_i64().is_some_and(|time| time > 0) {
+                    if candidate[field].as_i64().is_none_or(|time| time <= 0) {
                         return Err("invalid_params");
                     }
                 }
@@ -118,7 +118,13 @@ fn call_at(root: &Path, params: &Value) -> Result<Value> {
     };
     let entries = ledger.as_object_mut().ok_or("calendar_reminders_invalid")?;
     let now = params["now"].as_i64().ok_or("invalid_params")?;
-    entries.retain(|_, entry| entry["end"].as_i64().unwrap_or(0).saturating_add(86400000) > now);
+    entries.retain(|_, entry| {
+        entry["end"]
+            .as_i64()
+            .unwrap_or(0)
+            .saturating_add(86_400_000)
+            > now
+    });
     let mut notifications: Vec<Value> = Vec::new();
     if params["operation"] == "poll" {
         let candidates = params["candidates"].as_array().ok_or("invalid_params")?;
@@ -144,7 +150,7 @@ fn call_at(root: &Path, params: &Value) -> Result<Value> {
                 .unwrap_or(candidate["due"].as_i64().unwrap());
             let on_time =
                 due <= now && now - due <= 60000 && (pending.is_some() || due > last_check);
-            let catch_up = due <= now && start <= now && now - start <= 600000;
+            let catch_up = due <= now && start <= now && now - start <= 600_000;
             if !on_time && !catch_up {
                 continue;
             }
@@ -219,14 +225,13 @@ mod tests {
             .map(|i| {
                 json!({
                     "key":format!("event-{i}"), "occurrence":format!("event-{i}"),
-                    "start":2000000, "end":5600000, "due":1400000,
+                    "start":2_000_000, "end":5_600_000, "due":1_400_000,
                     "eventId":format!("event-{i}"), "sourceId":"calendar",
                     "accountId":"synthetic", "title":format!("Meeting {i}")
                 })
             })
             .collect();
-        let mut poll =
-            json!({"operation":"poll","now":1400000,"lastCheck":1300000,"candidates":candidates});
+        let mut poll = json!({"operation":"poll","now":1_400_000,"lastCheck":1_300_000,"candidates":candidates});
         let result = call_at(&root, &poll).unwrap();
         let notices = result["notifications"].as_array().unwrap();
         assert_eq!(notices.len(), 2);
@@ -250,15 +255,15 @@ mod tests {
         std::fs::write(&path, serde_json::to_vec(&ledger).unwrap()).unwrap();
         call_at(
             &root,
-            &json!({"operation":"snooze","now":1400000,"key":second,"minutes":5}),
+            &json!({"operation":"snooze","now":1_400_000,"key":second,"minutes":5}),
         )
         .unwrap();
         call_at(
             &root,
-            &json!({"operation":"dismiss","now":1400000,"key":first}),
+            &json!({"operation":"dismiss","now":1_400_000,"key":first}),
         )
         .unwrap();
-        poll["now"] = json!(1700000);
+        poll["now"] = json!(1_700_000);
         let result = call_at(&root, &poll).unwrap();
         let notices = result["notifications"].as_array().unwrap();
         assert_eq!(notices.len(), 1);
@@ -269,10 +274,9 @@ mod tests {
     #[test]
     fn claims_are_durable_and_snooze_never_replays_an_ended_event() {
         let root = fixture_root("durable");
-        let candidate = json!({"key":"occurrence\n10", "occurrence":"occurrence", "start":2000000,
-            "end":5600000,"due":1400000,"eventId":"event","sourceId":"calendar","accountId":"synthetic","title":"Planning"});
-        let mut poll =
-            json!({"operation":"poll","now":1400000,"lastCheck":1300000,"candidates":[candidate]});
+        let candidate = json!({"key":"occurrence\n10", "occurrence":"occurrence", "start":2_000_000,
+            "end":5_600_000,"due":1_400_000,"eventId":"event","sourceId":"calendar","accountId":"synthetic","title":"Planning"});
+        let mut poll = json!({"operation":"poll","now":1_400_000,"lastCheck":1_300_000,"candidates":[candidate]});
         let peer_root = root.clone();
         let peer_poll = poll.clone();
         let peer = std::thread::spawn(move || call_at(&peer_root, &peer_poll).unwrap());
@@ -299,10 +303,10 @@ mod tests {
         let id = first["notifications"][0]["key"].clone();
         call_at(
             &root,
-            &json!({"operation":"snooze","now":1400000,"key":id,"minutes":5}),
+            &json!({"operation":"snooze","now":1_400_000,"key":id,"minutes":5}),
         )
         .unwrap();
-        poll["now"] = json!(1700000);
+        poll["now"] = json!(1_700_000);
         assert_eq!(
             call_at(&root, &poll).unwrap()["notifications"]
                 .as_array()
@@ -312,10 +316,10 @@ mod tests {
         );
         call_at(
             &root,
-            &json!({"operation":"snooze","now":1700000,"key":id,"minutes":120}),
+            &json!({"operation":"snooze","now":1_700_000,"key":id,"minutes":120}),
         )
         .unwrap();
-        poll["now"] = json!(8900000);
+        poll["now"] = json!(8_900_000);
         assert!(
             call_at(&root, &poll).unwrap()["notifications"]
                 .as_array()

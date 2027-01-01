@@ -42,7 +42,7 @@ fn body_allowance(request: &Request) -> std::time::Duration {
     std::time::Duration::from_secs(if body { 60 } else { 0 })
 }
 
-pub fn error(id: Value, code: i32, message: &str) -> Value {
+pub fn error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0", "id":id, "error":{"code":code,"message":message}})
 }
 
@@ -53,12 +53,12 @@ pub async fn handle(
 ) -> (Option<Value>, bool) {
     let raw: Box<RawValue> = match serde_json::from_slice(frame) {
         Ok(raw) => raw,
-        Err(_) => return (Some(error(Value::Null, -32700, "Parse error")), false),
+        Err(_) => return (Some(error(&Value::Null, -32700, "Parse error")), false),
     };
     if raw.get().starts_with('[') {
         let batch: Vec<Box<RawValue>> = serde_json::from_str(raw.get()).unwrap();
         if batch.is_empty() || batch.len() > 128 {
-            return (Some(error(Value::Null, -32600, "Invalid Request")), false);
+            return (Some(error(&Value::Null, -32600, "Invalid Request")), false);
         }
         let mut responses = Vec::new();
         let mut quit = false;
@@ -80,9 +80,6 @@ pub async fn handle(
 // Detect the control barrier without executing any domain operation. Batch
 // shutdown drains earlier frames, then completes its entire batch before exit.
 pub fn requests_quit(frame: &[u8]) -> bool {
-    let Ok(raw) = serde_json::from_slice::<Box<RawValue>>(frame) else {
-        return false;
-    };
     fn is_quit(raw: &str) -> bool {
         serde_json::from_str::<Request>(raw).is_ok_and(|request| {
             request.jsonrpc == "2.0"
@@ -94,6 +91,9 @@ pub fn requests_quit(frame: &[u8]) -> bool {
                 )
         })
     }
+    let Ok(raw) = serde_json::from_slice::<Box<RawValue>>(frame) else {
+        return false;
+    };
     if raw.get().starts_with('[') {
         let Ok(batch) = serde_json::from_str::<Vec<Box<RawValue>>>(raw.get()) else {
             return false;
@@ -111,7 +111,7 @@ async fn one(
 ) -> (Option<Value>, bool) {
     let request: Request = match serde_json::from_str(raw) {
         Ok(request) => request,
-        Err(_) => return (Some(error(Value::Null, -32600, "Invalid Request")), false),
+        Err(_) => return (Some(error(&Value::Null, -32600, "Invalid Request")), false),
     };
     if request.jsonrpc != "2.0"
         || !matches!(
@@ -119,7 +119,7 @@ async fn one(
             Id::Missing | Id::Present(Value::Null | Value::String(_) | Value::Number(_))
         )
     {
-        return (Some(error(Value::Null, -32600, "Invalid Request")), false);
+        return (Some(error(&Value::Null, -32600, "Invalid Request")), false);
     }
     // A Microsoft 365 message body is allowed a minute inside the provider, so
     // its frame may wait that much longer before it counts as expired.
@@ -156,9 +156,9 @@ async fn one(
     };
     let mut response = match result {
         Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
-        Err("unknown_method") => error(id, -32601, "Method not found"),
-        Err("invalid_params") => error(id, -32602, "Invalid params"),
-        Err(code) => error(id, -32000, code),
+        Err("unknown_method") => error(&id, -32601, "Method not found"),
+        Err("invalid_params") => error(&id, -32602, "Invalid params"),
+        Err(code) => error(&id, -32000, code),
     };
     if let Some(details) = details {
         response["error"]["data"] = details;
@@ -283,7 +283,7 @@ mod tests {
             let early = tokio::select! {
                 biased;
                 response = &mut request => Some(response),
-                _ = tokio::time::sleep(Duration::from_millis(60)) => None,
+                () = tokio::time::sleep(Duration::from_millis(60)) => None,
             };
             // Always release the thread before asserting so a regression does
             // not hang Runtime::drop with an unfinished blocking operation.

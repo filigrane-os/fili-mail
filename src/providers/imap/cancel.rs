@@ -1,4 +1,6 @@
 //! Per-request read cancellation. Mutation futures are never detached or cancelled here.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,7 +36,7 @@ async fn entry(key: &str) -> Result<Arc<Entry>> {
     }
     let entry = Arc::new(Entry {
         aborted: AtomicBool::new(false),
-        notify: Default::default(),
+        notify: tokio::sync::Notify::default(),
         since: Instant::now(),
     });
     reads.insert(key.into(), entry.clone());
@@ -62,7 +64,7 @@ pub(super) async fn run(
     if entry.aborted.load(Ordering::SeqCst) {
         return Err("request_cancelled");
     }
-    let result = tokio::select! {result=future=>result,_=notified=>Err("request_cancelled")};
+    let result = tokio::select! {result=future=>result,()=notified=>Err("request_cancelled")};
     let mut reads = READS.get_or_init(Default::default).lock().await;
     // Keep aborted entries briefly so an already queued continuation cannot revive a read.
     // Map + this reader are two references. Any additional reader (including
@@ -80,7 +82,7 @@ mod tests {
         struct Dropped(Arc<AtomicBool>);
         impl Drop for Dropped {
             fn drop(&mut self) {
-                self.0.store(true, Ordering::SeqCst)
+                self.0.store(true, Ordering::SeqCst);
             }
         }
         let p = json!({"accountId":"imap:cancel@example.org","requestToken":"one"});

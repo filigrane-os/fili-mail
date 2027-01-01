@@ -8,6 +8,8 @@ impl Drop for Peer {
     }
 }
 #[tokio::test]
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 async fn native_mailbox_read_thread_actions_and_submission_preserve_workflow() {
     let mut peer = Peer(
         std::process::Command::new("python3")

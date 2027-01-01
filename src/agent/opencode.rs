@@ -411,7 +411,7 @@ pub async fn serve() -> Result<()> {
         .map_err(|_| "agent_unsafe_storage")?;
     let metadata = lock.metadata().map_err(|_| "agent_unsafe_storage")?;
     if !metadata.is_file()
-        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.uid() != crate::sys::euid()
         || metadata.mode() & 0o777 != 0o600
         || metadata.nlink() != 1
     {
@@ -422,7 +422,7 @@ pub async fn serve() -> Result<()> {
     }
     let socket = directory.join("server.sock");
     if let Ok(metadata) = std::fs::symlink_metadata(&socket) {
-        if !metadata.file_type().is_socket() || metadata.uid() != unsafe { libc::geteuid() } {
+        if !metadata.file_type().is_socket() || metadata.uid() != crate::sys::euid() {
             return Err("agent_unsafe_storage");
         }
         std::fs::remove_file(&socket).map_err(|_| "agent_unsafe_storage")?;

@@ -404,6 +404,8 @@ impl Session {
         outcome.await.map_err(|_| "gmail_queue_dropped")?
     }
 
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     pub async fn call(&self, method: &str, params: &Value) -> Result<Value, &'static str> {
         if queue::queued(method) {
             let (ticket, _outcome) = self.enqueue_write(method, params).await?;
@@ -413,8 +415,9 @@ impl Session {
             return self.write_call(method, params).await;
         }
         let allowed: &[&str] = match method {
-            "gmail.invalidate" => &["accountId"],
-            "gmail.labels" | "gmail.profile" | "gmail.sendAs" => &["accountId"],
+            "gmail.invalidate" | "gmail.labels" | "gmail.profile" | "gmail.sendAs" => {
+                &["accountId"]
+            }
             "gmail.labelCounts" => &["accountId", "id"],
             "gmail.list" => &["accountId", "query", "pageSize", "pageToken"],
             "gmail.read" => &["accountId", "id", "full"],

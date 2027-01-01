@@ -1,4 +1,6 @@
 //! Loopback OAuth listener. PKCE and state never leave the pending Rust flow.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use base64::Engine;
 use sha2::{Digest, Sha256};
@@ -71,8 +73,9 @@ impl Flows {
         let hint = text(params, "loginHint")?.to_owned();
         let port = params["port"]
             .as_u64()
-            .filter(|p| (1024..=65535).contains(p))
-            .ok_or("invalid_params")? as u16;
+            .and_then(|p| u16::try_from(p).ok())
+            .filter(|p| *p >= 1024)
+            .ok_or("invalid_params")?;
         let scopes = params["scopes"].as_array().ok_or("invalid_params")?;
         if scopes.len() > 32 {
             return Err("invalid_params");

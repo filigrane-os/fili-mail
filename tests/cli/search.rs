@@ -2,9 +2,12 @@
 //! boundary: no backend, persisted snapshot, or credential cache is shared.
 use super::*;
 use serde_json::json;
+use std::fmt::Write as _;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 #[tokio::test]
+// one test scenario that reads top to bottom
+#[allow(clippy::too_many_lines)]
 async fn search_pages_survive_process_exit_and_deletion_of_the_cursor_message() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let fixture = mail_list_fixture(listener.local_addr().unwrap().port(), true);
@@ -40,13 +43,13 @@ async fn search_pages_survive_process_exit_and_deletion_of_the_cursor_message() 
                     data.push_str("* OK [UIDVALIDITY 1] stable\r\n* OK [UIDNEXT 8] next\r\n");
                 } else if cmd == "O1 UID FETCH 1:7 (UID)\r\n" {
                     for (uid, _) in &rows {
-                        data.push_str(&format!("* 1 FETCH (UID {uid})\r\n"));
+                        let _ = write!(data, "* 1 FETCH (UID {uid})\r\n");
                     }
                 } else if cmd.starts_with("O1 UID SEARCH UID ") {
                     assert!(cmd.ends_with(" UNDELETED TEXT \"invoice\"\r\n"));
                     data.push_str("* SEARCH");
                     for (uid, _) in &rows {
-                        data.push_str(&format!(" {uid}"));
+                        let _ = write!(data, " {uid}");
                     }
                     data.push_str("\r\n");
                 } else if let Some(rest) = cmd.strip_prefix("O1 UID FETCH ") {
@@ -61,7 +64,7 @@ async fn search_pages_survive_process_exit_and_deletion_of_the_cursor_message() 
                     if fields == "(UID)\r\n" {
                         for (uid, _) in &rows {
                             if wanted.contains(uid) {
-                                data.push_str(&format!("* 1 FETCH (UID {uid})\r\n"));
+                                let _ = write!(data, "* 1 FETCH (UID {uid})\r\n");
                             }
                         }
                         data.push_str("O1 OK done\r\n");
@@ -74,14 +77,20 @@ async fn search_pages_survive_process_exit_and_deletion_of_the_cursor_message() 
                         if !wanted.contains(uid) {
                             continue;
                         }
-                        data.push_str(&format!(
+                        let _ = write!(
+                            data,
                             "* 1 FETCH (UID {uid} INTERNALDATE \"{day:02}-Sep-2026 12:00:00 +0000\""
-                        ));
+                        );
                         if summary {
                             let headers = format!(
                                 "From: Synthetic <test@example.org>\r\nSubject: invoice {uid}\r\n\r\n"
                             );
-                            data.push_str(&format!(" FLAGS () RFC822.SIZE {} BODY[HEADER.FIELDS (FROM SUBJECT)] {{{}}}\r\n{headers}", headers.len(), headers.len()));
+                            let _ = write!(
+                                data,
+                                " FLAGS () RFC822.SIZE {} BODY[HEADER.FIELDS (FROM SUBJECT)] {{{}}}\r\n{headers}",
+                                headers.len(),
+                                headers.len()
+                            );
                         }
                         data.push_str(")\r\n");
                     }

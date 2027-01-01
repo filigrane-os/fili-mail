@@ -139,6 +139,8 @@ async fn an_application_id_typed_in_capitals_is_the_same_application_after_the_s
 }
 
 #[tokio::test]
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 async fn a_sign_in_ends_as_the_person_and_microsoft_decide_and_a_wrong_account_keeps_nothing() {
     isolated!();
     let world = World::signed_out().await;
@@ -168,7 +170,7 @@ async fn a_sign_in_ends_as_the_person_and_microsoft_decide_and_a_wrong_account_k
         (
             (
                 400,
-                json!({"error": "invalid_request", "error_codes": [900023]}),
+                json!({"error": "invalid_request", "error_codes": [900_023]}),
             ),
             "failed",
             Some("m365_tenant_invalid"),
@@ -822,7 +824,7 @@ async fn cancelled_older_grant_must_not_delete_newer_same_app_grant() {
             tokio::time::sleep(Duration::from_millis(100)).await;
             release.store(true, std::sync::atomic::Ordering::SeqCst);
         };
-        let (newer, _) = tokio::join!(poll(&second), unblocking);
+        let (newer, ()) = tokio::join!(poll(&second), unblocking);
         let out = sign_out.await.unwrap();
         (newer, out)
     };

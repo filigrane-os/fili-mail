@@ -82,16 +82,16 @@ impl Node {
         self.attrs.iter().any(|a| a.name == name)
     }
     pub fn remove(&mut self, name: &str) {
-        self.attrs.retain(|a| a.name != name)
+        self.attrs.retain(|a| a.name != name);
     }
     pub fn set(&mut self, name: &str, value: &str) {
         if let Some(a) = self.attrs.iter_mut().find(|a| a.name == name) {
-            a.value = Some(value.into())
+            a.value = Some(value.into());
         } else {
             self.attrs.push(Attr {
                 name: name.into(),
                 value: Some(value.into()),
-            })
+            });
         }
     }
 }
@@ -126,19 +126,19 @@ fn tag(s: &str, start: usize) -> Option<(Node, bool, usize, bool)> {
     let mut i = start + 1;
     let closing = b.get(i) == Some(&b'/');
     if closing {
-        i += 1
+        i += 1;
     }
     if !b.get(i).is_some_and(u8::is_ascii_alphabetic) {
         return None;
     }
     let begin = i;
     while i < b.len() && name(b[i]) {
-        i += 1
+        i += 1;
     }
     let mut n = Node::element(&s[begin..i].to_ascii_lowercase());
     while i < b.len() {
         while i < b.len() && space(b[i]) {
-            i += 1
+            i += 1;
         }
         if i == b.len() {
             break;
@@ -153,7 +153,7 @@ fn tag(s: &str, start: usize) -> Option<(Node, bool, usize, bool)> {
         }
         let begin = i;
         while i < b.len() && !space(b[i]) && !matches!(b[i], b'=' | b'>' | b'/') {
-            i += 1
+            i += 1;
         }
         if i == begin {
             i += 1;
@@ -161,31 +161,31 @@ fn tag(s: &str, start: usize) -> Option<(Node, bool, usize, bool)> {
         }
         let key = s[begin..i].to_ascii_lowercase();
         while i < b.len() && space(b[i]) {
-            i += 1
+            i += 1;
         }
         let mut value = None;
         if b.get(i) == Some(&b'=') {
             i += 1;
             while i < b.len() && space(b[i]) {
-                i += 1
+                i += 1;
             }
             if b.get(i).is_some_and(|c| matches!(c, b'\'' | b'"')) {
                 let quote = b[i];
                 i += 1;
                 let begin = i;
                 while i < b.len() && b[i] != quote {
-                    i += 1
+                    i += 1;
                 }
                 value = Some(s[begin..i].into());
                 if i < b.len() {
-                    i += 1
+                    i += 1;
                 }
             } else {
                 let begin = i;
                 while i < b.len() && !space(b[i]) && b[i] != b'>' {
-                    i += 1
+                    i += 1;
                 }
-                value = Some(s[begin..i].into())
+                value = Some(s[begin..i].into());
             }
         }
         n.attrs.push(Attr { name: key, value });
@@ -228,7 +228,7 @@ fn open_cell(stack: &[Node]) -> Option<usize> {
 }
 fn finish(stack: &mut Vec<Node>) {
     let n = stack.pop().unwrap();
-    stack.last_mut().unwrap().children.push(n)
+    stack.last_mut().unwrap().children.push(n);
 }
 fn emitted(count: &mut usize, nodes: usize) -> Result<(), &'static str> {
     *count = count.checked_add(nodes).ok_or("html_too_complex")?;
@@ -237,6 +237,8 @@ fn emitted(count: &mut usize, nodes: usize) -> Result<(), &'static str> {
     }
     Ok(())
 }
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 pub fn parse(s: &str) -> Result<Node, &'static str> {
     if s.len() > MAX_INPUT {
         return Err("html_too_large");
@@ -261,7 +263,7 @@ pub fn parse(s: &str) -> Result<Node, &'static str> {
                 .last_mut()
                 .unwrap()
                 .children
-                .push(Node::text(&s[at..open]))
+                .push(Node::text(&s[at..open]));
         }
         if s[open..].starts_with("<!--") {
             at = s[open + 4..]
@@ -294,7 +296,7 @@ pub fn parse(s: &str) -> Result<Node, &'static str> {
                 .filter(|&i| stack[i].name == n.name)
             {
                 while stack.len() > i && stack.len() > 1 {
-                    finish(&mut stack)
+                    finish(&mut stack);
                 }
             }
             continue;
@@ -303,11 +305,11 @@ pub fn parse(s: &str) -> Result<Node, &'static str> {
             && let Some(cell) = open_cell(&stack)
         {
             while stack.len() > cell + 1 {
-                finish(&mut stack)
+                finish(&mut stack);
             }
         }
         while stack.len() > 1 && implied(&n.name, &stack.last().unwrap().name) {
-            finish(&mut stack)
+            finish(&mut stack);
         }
         if matches!(n.name.as_str(), "script" | "style" | "textarea" | "title") && !n.self_closing {
             let needle = format!("</{}", n.name);
@@ -326,7 +328,7 @@ pub fn parse(s: &str) -> Result<Node, &'static str> {
                     found = Some(pos);
                     break;
                 }
-                search = pos + 1
+                search = pos + 1;
             }
             let stop = found.unwrap_or(s.len());
             emitted(&mut count, 2)?;
@@ -341,13 +343,13 @@ pub fn parse(s: &str) -> Result<Node, &'static str> {
         }
         emitted(&mut count, 1)?;
         if void(&n.name) || n.self_closing || stack.len() >= MAX_DEPTH {
-            stack.last_mut().unwrap().children.push(n)
+            stack.last_mut().unwrap().children.push(n);
         } else {
-            stack.push(n)
+            stack.push(n);
         }
     }
     while stack.len() > 1 {
-        finish(&mut stack)
+        finish(&mut stack);
     }
     Ok(stack.pop().unwrap())
 }
@@ -363,7 +365,7 @@ pub fn serialize(n: &Node) -> Result<String, &'static str> {
 }
 fn write(n: &Node, out: &mut String) -> Result<(), &'static str> {
     if n.kind == "text" {
-        out.push_str(&n.text.replace('<', "&lt;").replace('>', "&gt;"))
+        out.push_str(&n.text.replace('<', "&lt;").replace('>', "&gt;"));
     } else {
         if n.kind != "root" {
             out.push('<');
@@ -374,7 +376,7 @@ fn write(n: &Node, out: &mut String) -> Result<(), &'static str> {
                 if let Some(v) = &a.value {
                     out.push_str("=\"");
                     out.push_str(&v.replace('"', "&quot;"));
-                    out.push('"')
+                    out.push('"');
                 }
             }
             if void(&n.name) || n.self_closing {
@@ -385,20 +387,20 @@ fn write(n: &Node, out: &mut String) -> Result<(), &'static str> {
                     Ok(())
                 };
             }
-            out.push('>')
+            out.push('>');
         }
         for c in &n.children {
             // A style sheet kept by the layout mode is raw text (`>` is a selector there); `safe_css` refused `</`
             if n.name == "style" && c.kind == "text" {
-                out.push_str(&c.text)
+                out.push_str(&c.text);
             } else {
-                write(c, out)?
+                write(c, out)?;
             }
         }
         if n.kind != "root" {
             out.push_str("</");
             out.push_str(&n.name);
-            out.push('>')
+            out.push('>');
         }
     }
     if out.len() > MAX_OUTPUT {

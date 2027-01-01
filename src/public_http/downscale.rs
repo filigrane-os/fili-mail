@@ -131,25 +131,27 @@ pub fn prepare(mime: &str, data: &[u8]) -> Result<Prepared, &'static str> {
         _ => return Ok(Prepared::Original),
     };
     let key: Key = Sha256::digest(data).into();
-    let remembered = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key);
-    let entry = match remembered {
-        Some(entry) => entry,
-        None => {
-            // A decoder that panics on a hostile body must cost one image, not
-            // the request.
-            let decided = catch_unwind(AssertUnwindSafe(|| shrink(format, data)));
-            let entry = match decided {
-                Ok(Ok(Some(smaller))) => Entry::Smaller(Arc::new(smaller)),
-                Ok(Err(ImageError::Limits(_))) => Entry::Refuse,
-                Ok(Ok(None)) => return Ok(Prepared::Original),
-                Ok(Err(_)) | Err(_) => Entry::Keep,
-            };
-            cache()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .put(key, entry.clone());
-            entry
-        }
+    let remembered = cache()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&key);
+    let entry = if let Some(entry) = remembered {
+        entry
+    } else {
+        // A decoder that panics on a hostile body must cost one image, not
+        // the request.
+        let decided = catch_unwind(AssertUnwindSafe(|| shrink(format, data)));
+        let entry = match decided {
+            Ok(Ok(Some(smaller))) => Entry::Smaller(Arc::new(smaller)),
+            Ok(Err(ImageError::Limits(_))) => Entry::Refuse,
+            Ok(Ok(None)) => return Ok(Prepared::Original),
+            Ok(Err(_)) | Err(_) => Entry::Keep,
+        };
+        cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .put(key, entry.clone());
+        entry
     };
     match entry {
         Entry::Smaller(smaller) => Ok(Prepared::Smaller(smaller)),
@@ -158,6 +160,12 @@ pub fn prepare(mime: &str, data: &[u8]) -> Result<Prepared, &'static str> {
     }
 }
 
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 fn target(width: u32, height: u32) -> Option<(u32, u32)> {
     let area = u64::from(width) * u64::from(height);
     if width <= KEEP_WIDTH && area <= KEEP_PIXELS {

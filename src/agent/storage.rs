@@ -83,7 +83,7 @@ fn lock_with_timeout(file: &File, timeout: std::time::Duration) -> Result<()> {
 }
 fn private(file: &File, directory: bool) -> Result<()> {
     let m = file.metadata().map_err(|_| ioerror())?;
-    if m.uid() != unsafe { libc::geteuid() }
+    if m.uid() != crate::sys::euid()
         || (if directory {
             !m.is_dir() || m.mode() & 0o7777 != 0o700
         } else {

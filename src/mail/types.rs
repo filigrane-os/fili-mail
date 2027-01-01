@@ -299,6 +299,7 @@ impl TryFrom<&Value> for ReadRequest {
                 "allowRemoteImages",
                 "remoteImageData",
                 "layout",
+                "cached",
             ],
         )?;
         let id = object
@@ -314,13 +315,14 @@ impl TryFrom<&Value> for ReadRequest {
                 .get("allowRemoteImages")
                 .is_some_and(|v| !v.is_boolean())
             || object.get("layout").is_some_and(|v| !v.is_boolean())
+            || object.get("cached").is_some_and(|v| !v.is_boolean())
         {
             return Err("invalid_params");
         }
         Ok(Self {
             account: account(object)?,
             id: opaque_id(id)?,
-            images: json!({"allowRemoteImages":object.get("allowRemoteImages").unwrap_or(&json!(false)),"remoteImageData":data,"layout":object.get("layout").unwrap_or(&json!(false))}),
+            images: json!({"allowRemoteImages":object.get("allowRemoteImages").unwrap_or(&json!(false)),"remoteImageData":data,"layout":object.get("layout").unwrap_or(&json!(false)),"cached":object.get("cached").unwrap_or(&json!(false))}),
         })
     }
 }

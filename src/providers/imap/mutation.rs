@@ -1,5 +1,7 @@
 //! Native action planning and submission. Mutations are never retried.
 use super::read::{Mailboxes, mailboxes, message_id, resolve};
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
 use std::collections::BTreeMap;
@@ -52,16 +54,16 @@ fn plan(
     let mut remove = Vec::new();
     let mut destination = None;
     if target.is_none() && has(&added, "UNREAD") {
-        remove.push("\\Seen".into())
+        remove.push("\\Seen".into());
     }
     if has(&removed, "UNREAD") {
-        add.push("\\Seen".into())
+        add.push("\\Seen".into());
     }
     if target.is_none() && has(&added, "STARRED") {
-        add.push("\\Flagged".into())
+        add.push("\\Flagged".into());
     }
     if has(&removed, "STARRED") {
-        remove.push("\\Flagged".into())
+        remove.push("\\Flagged".into());
     }
     if has(&removed, "INBOX") {
         destination = Some(if let Some(target) = target.clone() {
@@ -81,11 +83,6 @@ fn plan(
     Ok((add, remove, destination))
 }
 fn encoded_mailbox(name: &str) -> Result<String> {
-    if name.trim().is_empty() || name.len() > 4096 || !safe(name) {
-        return Err("invalid_params");
-    }
-    let mut out = String::new();
-    let mut run = Vec::new();
     fn flush(out: &mut String, run: &mut Vec<u8>) {
         if !run.is_empty() {
             out.push('&');
@@ -94,13 +91,18 @@ fn encoded_mailbox(name: &str) -> Result<String> {
             run.clear();
         }
     }
+    if name.trim().is_empty() || name.len() > 4096 || !safe(name) {
+        return Err("invalid_params");
+    }
+    let mut out = String::new();
+    let mut run = Vec::new();
     for ch in name.chars() {
         if ch.is_ascii() {
             flush(&mut out, &mut run);
             if ch == '&' {
-                out.push_str("&-")
+                out.push_str("&-");
             } else {
-                out.push(ch)
+                out.push(ch);
             }
         } else {
             let mut buf = [0; 2];
@@ -129,7 +131,9 @@ async fn append(w: &mut Wire, folder: &str, body: &[u8], flag: &str) -> Result<(
     }
     write(w, body).await?;
     write(w, b"\r\n").await?;
-    response(w, "O1", false).await?;
+    // Not `response`: a bridge uploads the whole message before it answers, which outlasts `COMMAND_BUDGET` for a
+    // large attachment. `CALL_BUDGET` still bounds the wait.
+    records(w, "O1", false, |_| Ok(()), |_| "imap_command_failed").await?;
     Ok(())
 }
 async fn delete_uid(w: &mut Wire, uid: u32) -> Result<()> {
@@ -161,7 +165,7 @@ fn raw(p: &Value) -> Result<Vec<u8>> {
         return Err("invalid_params");
     }
     let body = URL_SAFE_NO_PAD.decode(text).map_err(|_| "invalid_params")?;
-    if body.is_empty() || body.len() > crate::message::MAX_MESSAGE {
+    if body.is_empty() || body.len() > crate::message::MAX_IMAP_MESSAGE {
         return Err("invalid_params");
     }
     Ok(body)
@@ -204,7 +208,7 @@ fn without_bcc(body: &[u8]) -> Vec<u8> {
             }
         }
         if !omit {
-            out.extend_from_slice(line)
+            out.extend_from_slice(line);
         }
     }
     out
@@ -273,6 +277,8 @@ pub(super) async fn call(
 ) -> Result<Value> {
     call_planned(method, p, sent, None, None).await
 }
+// the similar names are distinct words; one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::similar_names, clippy::too_many_lines)]
 pub(super) async fn call_planned(
     method: &str,
     p: &Value,
@@ -415,7 +421,7 @@ pub(super) async fn call_planned(
                                 log::warn!(
                                     "IMAP move refused: from {folder:?} to {target:?}, {} messages",
                                     uids.len()
-                                )
+                                );
                             })?;
                     } else {
                         command(&mut w, &format!("UID COPY {set} {}", quote(target)?)).await?;

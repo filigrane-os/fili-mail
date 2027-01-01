@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.24.0
+
+- A search on an IMAP account (Proton Bridge included) answers at once: the subjects, senders and recipients of every folder come from the local index, in every view. A message kept under several labels is shown once.
+- The text of the messages is searched only when asked for, with "Search the content too" above the results: it takes long on a server that has no index.
+- A search started from "Unread", or from a category tab, covers all the messages, and no longer hides those already read.
+- Several words are looked for one by one; quotes keep a phrase together ("job offer").
+- More results load while scrolling the search of the "All" and "Unread" views.
+- Messages open from the disk when they were read before or fetched ahead: the server was asked for the whole message at every click, and any action (marking as read included) emptied what was kept. The messages next to the one shown are fetched ahead.
+- The first list of a large IMAP folder no longer reads every date again after a start.
+
+## 1.23.1
+
+- Large attachments leave from IMAP accounts (Proton Bridge included): up to 20 MB of files, where a message was refused as `message_too_large` from about 11.5 MB. Such a message can be read back too.
+- Sending and the copy in the Sent folder wait long enough for a large message to be uploaded.
+- A message or an attachment that is too large is refused in words, with what to do.
+
+## 1.23.0
+
+- Themes may bring ornaments ([decor] of the theme file, see the noel theme): snow, a frame and figures around the window, in the sidebar, on dialogs and buttons. A window that is already open takes them, and gives them back, when the theme changes. Nothing changes under a theme without them (fili-ui kit v0.43.1).
+- Menus open at the pointer when the theme insets the content of the window.
+- Its views can be opened by Disposition (`views` in the ctl catalog).
+
+## 1.22.1
+
+- Send Now visibly sends: the band stops counting down and shows "Sending to ..." once the message is released, and Undo only acts while the delay runs.
+- Fewer requests for unread counts: Gmail preview messages are read once while they stay unread, and the window uses the daemon's recent count instead of asking the server every minute.
+
+## 1.22.0
+
+- The conditions of a filter show again in its form.
+- Recipient suggestions offer the addresses you write to most first, counted over your Sent folders.
+- A filter can sort a folder instead of the Inbox (IMAP accounts): for example, job alerts filed in their own folder go to the trash three days after you read them.
+
+## 1.21.2
+
+- The message list no longer logs QML errors (`undefined` unread flag or id) while a row is being removed or reused.
+
+## 1.21.1
+
+- The server is asked far less while nothing happens: an unchanged mailbox is read again every 30 minutes instead of every two, the unread count of an inbox is one light request instead of a search, and the folders are counted every ten minutes or when the window comes back in front. With Proton Mail Bridge, its processor use drops from about 5 % of a core to under 1 %.
+
 ## 1.21.0
 
 - Only Ctrl+Enter sends the message being written; Enter and Shift+Enter make a new line.

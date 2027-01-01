@@ -73,7 +73,7 @@ impl RenderCache {
     }
     fn remove(&mut self, index: usize) {
         if let Some(entry) = self.entries.remove(index) {
-            self.bytes = self.bytes.saturating_sub(entry.bytes)
+            self.bytes = self.bytes.saturating_sub(entry.bytes);
         }
     }
     pub fn invalidate(&mut self, account: &str, id: Option<&str>) {

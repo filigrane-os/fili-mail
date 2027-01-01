@@ -2,6 +2,8 @@
 //! The fili-bar menu (appmenu/fili-mail.json) calls this instead of simulating key presses.
 //! One socket per window process: $XDG_RUNTIME_DIR/fili-mail/<pid>.sock, one command per connection
 //! ("action<TAB>NAME"), answered by a JSON line {"ok":true} or {"ok":false,"error":"..."}.
+// The window side (serve, focus, compose) is only called by the window build
+#![cfg_attr(not(feature = "gui"), allow(dead_code))]
 use std::{
     fs,
     io::{Read, Write},
@@ -80,9 +82,9 @@ fn answer(request: &str) -> (String, Option<String>) {
     } else if verb == "compose" && compose_ok(name) {
         // A new message with files attached (fili-mail --attach): the interface opens it
         ("{\"ok\":true}".into(), Some(name.to_owned()))
-    } else if verb == "open" && fili_mail::message_link::parse(name).is_some() {
-        ("{\"ok\":true}".into(), Some(name.to_owned()))
-    } else if verb == "action" && ACTIONS.contains(&name) {
+    } else if verb == "open" && fili_mail::message_link::parse(name).is_some()
+        || verb == "action" && ACTIONS.contains(&name)
+    {
         ("{\"ok\":true}".into(), Some(name.to_owned()))
     } else if verb == "action" {
         (

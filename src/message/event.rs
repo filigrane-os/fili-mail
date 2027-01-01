@@ -4,6 +4,8 @@
 use serde_json::{Value, json};
 
 /// What the reader offers for a message (`Value::Null`: nothing). `message` is the `message` object of `mail.read`.
+// the name was lowercased just above
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
 pub fn detect(message: &Value) -> Value {
     let subject = message["summary"]["subject"].as_str().unwrap_or("").trim();
     let sender = message["summary"]["from"]["display"]

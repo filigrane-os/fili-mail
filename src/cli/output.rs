@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use tabled::{
     builder::Builder,
     settings::{Style, Width, peaker::PriorityMax},
@@ -119,10 +120,7 @@ fn people(value: &Value) -> String {
 
 // One line per message: id, date, flags, sender, subject (what a person or an agent needs to pick a mail)
 fn compact_list(object: &serde_json::Map<String, Value>) -> String {
-    let messages = object["messages"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
+    let messages = object["messages"].as_array().map_or(&[][..], Vec::as_slice);
     let mut out = format!(
         "{} - {} message(s) shown, about {} in all\n",
         safe(&cell(&object["mailbox"])),
@@ -144,17 +142,18 @@ fn compact_list(object: &serde_json::Map<String, Value>) -> String {
             flag(&m["hasAttachment"], "@")
         );
         let sender = who(&m["from"]);
-        out.push_str(&format!(
-            "{}  {}  {}  {}  {}\n",
+        let _ = writeln!(
+            out,
+            "{}  {}  {}  {}  {}",
             safe(&cell(&m["id"])),
             safe(&cell(&m["fullTime"])),
             flags,
             safe(&sender),
             safe(&cell(&m["subject"]))
-        ));
+        );
     }
     if let Some(token) = object["nextPageToken"].as_str().filter(|t| !t.is_empty()) {
-        out.push_str(&format!("more: --page-token {}\n", safe(token)));
+        let _ = writeln!(out, "more: --page-token {}", safe(token));
     }
     out.push_str("flags: U unread, * starred, @ attachment\n");
     out
@@ -162,6 +161,7 @@ fn compact_list(object: &serde_json::Map<String, Value>) -> String {
 
 // Headers and the readable text of one message (links, remote images and the render tree stay in --json)
 fn compact_message(object: &serde_json::Map<String, Value>) -> Option<String> {
+    const LIMIT: usize = 6000;
     let message = object.get("message")?;
     let summary = message.get("summary")?;
     let body = message["nativeContent"]["body"]["text"]
@@ -186,7 +186,6 @@ fn compact_message(object: &serde_json::Map<String, Value>) -> Option<String> {
         text.push_str(line);
         text.push('\n');
     }
-    const LIMIT: usize = 6000;
     let total = text.chars().count();
     let shown: String = text.chars().take(LIMIT).collect();
     let mut out = format!(
@@ -196,24 +195,26 @@ fn compact_message(object: &serde_json::Map<String, Value>) -> Option<String> {
     );
     let cc = people(&summary["cc"]);
     if !cc.is_empty() {
-        out.push_str(&format!("Cc: {}\n", safe(&cc)));
+        let _ = writeln!(out, "Cc: {}", safe(&cc));
     }
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "Date: {}\nSubject: {}\n",
         safe(&cell(&summary["fullTime"])),
         safe(&cell(&summary["subject"]))
-    ));
-    let attachments = message["attachments"].as_array().map(Vec::len).unwrap_or(0);
+    );
+    let attachments = message["attachments"].as_array().map_or(0, Vec::len);
     if attachments > 0 {
-        out.push_str(&format!("Attachments: {attachments}\n"));
+        let _ = writeln!(out, "Attachments: {attachments}");
     }
     out.push('\n');
     out.push_str(&safe_body(&shown));
     out.push('\n');
     if total > LIMIT {
-        out.push_str(&format!(
-            "[truncated: {LIMIT} of {total} characters; --json has everything]\n"
-        ));
+        let _ = writeln!(
+            out,
+            "[truncated: {LIMIT} of {total} characters; --json has everything]"
+        );
     }
     Some(out)
 }
@@ -229,11 +230,11 @@ fn cell(value: &Value) -> String {
             .map(|(key, value)| format!("{key}: {}", cell(value)))
             .collect::<Vec<_>>()
             .join(", "),
-        _ => value.to_string(),
+        Value::Number(_) => value.to_string(),
     }
 }
 
-fn table(headers: Vec<String>, rows: Vec<Vec<String>>) -> String {
+fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
     let mut builder = Builder::default();
     builder.push_record(headers.iter().map(|text| safe(text)));
     for row in rows {
@@ -258,21 +259,21 @@ fn pretty(value: &Value) -> String {
                 && object.get("methods").is_some_and(Value::is_array) =>
         {
             let metadata = table(
-                vec!["Field".into(), "Value".into()],
-                object
+                &["Field", "Value"],
+                &object
                     .iter()
                     .filter(|(key, _)| key.as_str() != "methods")
                     .map(|(key, value)| vec![key.clone(), cell(value)])
-                    .collect(),
+                    .collect::<Vec<_>>(),
             );
             let methods = table(
-                vec!["Method".into()],
-                object["methods"]
+                &["Method"],
+                &object["methods"]
                     .as_array()
                     .unwrap()
                     .iter()
                     .map(|method| vec![cell(method)])
-                    .collect(),
+                    .collect::<Vec<_>>(),
             );
             format!("{metadata}\n{methods}")
         }
@@ -295,11 +296,11 @@ fn pretty(value: &Value) -> String {
             compact_message(object).unwrap()
         }
         Value::Object(object) => table(
-            vec!["Field".into(), "Value".into()],
-            object
+            &["Field", "Value"],
+            &object
                 .iter()
                 .map(|(key, value)| vec![key.clone(), cell(value)])
-                .collect(),
+                .collect::<Vec<_>>(),
         ),
         Value::Array(values) if values.is_empty() => "No entries.\n".into(),
         Value::Array(values) if values.iter().all(Value::is_object) => {
@@ -311,16 +312,19 @@ fn pretty(value: &Value) -> String {
                 return format!("{} empty entries.\n", values.len());
             }
             table(
-                keys.iter().map(|key| (*key).clone()).collect(),
-                values
+                &keys.iter().map(|key| key.as_str()).collect::<Vec<_>>(),
+                &values
                     .iter()
                     .map(|value| keys.iter().map(|key| cell(&value[*key])).collect())
-                    .collect(),
+                    .collect::<Vec<_>>(),
             )
         }
         Value::Array(values) => table(
-            vec!["Value".into()],
-            values.iter().map(|value| vec![cell(value)]).collect(),
+            &["Value"],
+            &values
+                .iter()
+                .map(|value| vec![cell(value)])
+                .collect::<Vec<_>>(),
         ),
         value => format!("{}\n", safe(&cell(value))),
     }

@@ -150,9 +150,10 @@ impl Session {
         }
         result
     }
+    // one linear sequence of steps; splitting it would scatter the flow
+    #[allow(clippy::too_many_lines)]
     pub async fn call(&self, method: &str, params: &Value) -> Result<Value, &'static str> {
         match method {
-            "jmap.verify" => self.native_cancellable(method, params).await,
             "jmap.request" => {
                 let request = prepare(params)?;
                 let request_id = params
@@ -260,6 +261,7 @@ impl Session {
                     .remove(stream_id(params)?);
                 Ok(json!({"closed": true}))
             }
+            // "jmap.verify" and every other native method.
             _ => self.native_cancellable(method, params).await,
         }
     }
@@ -382,7 +384,7 @@ fn build(client: &Client, request: Request) -> reqwest::RequestBuilder {
     }
     builder
 }
-fn network_error(error: reqwest::Error) -> &'static str {
+fn network_error(error: &reqwest::Error) -> &'static str {
     if error.is_timeout() {
         "jmap_timeout"
     } else {
@@ -403,7 +405,7 @@ async fn execute_bounded(
         .timeout(REQUEST_TIME)
         .send()
         .await
-        .map_err(network_error)?;
+        .map_err(|e| network_error(&e))?;
     let status = response.status().as_u16();
     let redirect = response
         .headers()
@@ -417,7 +419,7 @@ async fn execute_bounded(
         return Err("jmap_response_too_large");
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(network_error)? {
+    while let Some(chunk) = response.chunk().await.map_err(|e| network_error(&e))? {
         if chunk.len() > limit - bytes.len() {
             return Err("jmap_response_too_large");
         }

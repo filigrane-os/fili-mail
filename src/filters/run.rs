@@ -3,6 +3,7 @@ use super::engine::{self, Message, Tracks};
 use super::model::{self, Action, Filter};
 use crate::backend::Session;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::{collections::BTreeMap, path::PathBuf};
 
 const PAGE: usize = 100;
@@ -15,8 +16,7 @@ const JOURNAL_LINES: usize = 500;
 pub(crate) fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_secs())
 }
 
 fn state_dir() -> Result<PathBuf, &'static str> {
@@ -30,7 +30,6 @@ fn state_dir() -> Result<PathBuf, &'static str> {
 
 /// One pass at a time, whoever asks (daemon, window, command line): two would act twice.
 fn lock() -> Result<std::fs::File, &'static str> {
-    use std::os::fd::AsRawFd;
     let dir = state_dir()?;
     std::fs::create_dir_all(&dir).map_err(|_| "filter_state_unavailable")?;
     let file = std::fs::OpenOptions::new()
@@ -39,9 +38,7 @@ fn lock() -> Result<std::fs::File, &'static str> {
         .truncate(false)
         .open(dir.join("filters.lock"))
         .map_err(|_| "filter_state_unavailable")?;
-    // SAFETY: flock on a descriptor this function owns.
-    let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-    locked.then_some(file).ok_or("filter_busy")
+    file.try_lock().is_ok().then_some(file).ok_or("filter_busy")
 }
 
 type State = BTreeMap<String, Tracks>;
@@ -117,24 +114,45 @@ pub async fn accounts() -> Result<Vec<Account>, &'static str> {
         .collect())
 }
 
-async fn inbox(
+/// The newest messages of one source: the inbox (`folder` empty) or the folder a filter watches.
+async fn list(
     session: &Session,
-    account: &str,
+    account: &Account,
+    folder: &str,
     depth: usize,
 ) -> Result<Vec<Message>, &'static str> {
     let mut messages = Vec::new();
     let mut token = String::new();
+    let id = if folder.is_empty() {
+        String::new()
+    } else {
+        find_folder(&folders(session, account).await?, folder, false)
+            .and_then(|f| f["id"].as_str())
+            .ok_or("filter_folder_unknown")?
+            .to_owned()
+    };
     while messages.len() < depth {
-        let params = json!({"account":account,"mailbox":"inbox","limit":PAGE,"pageToken":token});
+        let mut params =
+            json!({"account":account.id,"mailbox":"inbox","limit":PAGE,"pageToken":token});
+        if !id.is_empty() {
+            params["folder"] = json!(id);
+        }
         let page = session.dispatch("mail.list", &params).await?;
         messages.extend(
             page["messages"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(Message::from_row),
+                .filter_map(Message::from_row)
+                .map(|m| Message {
+                    folder: folder.to_owned(),
+                    ..m
+                }),
         );
-        token = page["nextPageToken"].as_str().unwrap_or("").to_owned();
+        page["nextPageToken"]
+            .as_str()
+            .unwrap_or("")
+            .clone_into(&mut token);
         if token.is_empty() {
             break;
         }
@@ -158,6 +176,7 @@ async fn read_bodies(
         let wanted = filters.iter().any(|f| {
             f.enabled
                 && f.applies_to(account)
+                && f.folder == m.folder
                 && !tracks
                     .get(&m.key)
                     .is_some_and(|t| t.done.contains(&f.revision()))
@@ -337,7 +356,9 @@ impl Report {
     }
 }
 
-/// One pass over the `depth` newest inbox messages of each account. `execute` false only says what would happen.
+/// One pass over the `depth` newest messages of the inbox and of each watched folder, account by account. `execute` false only says what would happen.
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 pub async fn pass(
     session: &Session,
     only: Option<&str>,
@@ -359,15 +380,20 @@ pub async fn pass(
         {
             continue;
         }
-        let mut messages = match inbox(session, &account.id, depth).await {
-            Ok(messages) => messages,
-            Err(error) => {
-                report
+        let sources: BTreeSet<&str> = filters
+            .iter()
+            .filter(|f| f.enabled && f.applies_to(&account.id))
+            .map(|f| f.folder.as_str())
+            .collect();
+        let mut messages = Vec::new();
+        for source in sources {
+            match list(session, &account, source, depth).await {
+                Ok(found) => messages.extend(found),
+                Err(error) => report
                     .errors
-                    .push(json!({"accountId":account.id,"error":error}));
-                continue;
+                    .push(json!({"accountId":account.id,"error":error})),
             }
-        };
+        }
         let tracks = state.entry(account.id.clone()).or_default();
         let at = now();
         engine::observe(tracks, &messages, at);
@@ -444,7 +470,7 @@ pub async fn pass(
     Ok(report)
 }
 
-/// The messages of the inbox a filter (saved or not) is about, whatever their delay.
+/// The messages (of the inbox, or of its folder) a filter (saved or not) is about, whatever their delay.
 pub async fn preview(
     session: &Session,
     filter: &Filter,
@@ -457,7 +483,7 @@ pub async fn preview(
         if only.is_some_and(|id| id != account.id) || !filter.applies_to(&account.id) {
             continue;
         }
-        let mut messages = match inbox(session, &account.id, depth).await {
+        let mut messages = match list(session, &account, &filter.folder, depth).await {
             Ok(messages) => messages,
             Err(error) => {
                 errors.push(json!({"accountId":account.id,"error":error}));

@@ -48,7 +48,7 @@ fn bytes64(value: &str) -> Vec<u8> {
         bits += 6;
         if bits >= 8 {
             bits -= 8;
-            out.push((buffer >> bits) as u8);
+            out.push((buffer >> bits).to_le_bytes()[0]);
         }
     }
     out
@@ -101,10 +101,10 @@ fn decode(charset: &str, bytes: &[u8]) -> String {
     }
 }
 pub fn decoded_header(value: &str) -> String {
+    static WORDS: OnceLock<Regex> = OnceLock::new();
     if !value.contains("=?") {
         return value.into();
     }
-    static WORDS: OnceLock<Regex> = OnceLock::new();
     let re = WORDS.get_or_init(|| Regex::new(r"=\?([^?]+)\?([BbQq])\?([^?]*)\?=").unwrap());
     let mut out = String::new();
     let mut end = 0;
@@ -278,6 +278,8 @@ pub fn html_to_text(value: &str) -> String {
     out = rules[17].replace_all(&out, "\n\n").into_owned();
     out.trim().into()
 }
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(clippy::cast_possible_truncation)]
 fn date(message: &Value) -> Option<DateTime<Local>> {
     let millis = number(&message["internalDate"]);
     if millis > 0.0 {
@@ -307,10 +309,10 @@ fn relative(date: Option<&DateTime<Local>>, now: i64) -> String {
     if date.date_naive() == reference.date_naive() {
         return date.format("%H:%M").to_string();
     }
-    if elapsed / 86400000 < 3 {
+    if elapsed / 86_400_000 < 3 {
         return date.format("%a").to_string();
     }
-    if elapsed / 86400000 < 365 {
+    if elapsed / 86_400_000 < 365 {
         return format!("{} {}", date.format("%b"), date.day());
     }
     format!("{} {}, {}", date.format("%b"), date.day(), date.year())
@@ -340,6 +342,8 @@ fn thread(message: &Value) -> Value {
     json!({"id":if text(&source["id"]).is_empty(){text(&message["threadId"]).trim()}else{text(&source["id"]).trim()},"count":ids.len(),"unread":source["unread"]==true,"flagged":source["flagged"]==true,"memberIds":ids})
 }
 /// A list-row summary, with dates serialized like JSON.stringify(Date).
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub fn summarize(message: &Value, now: i64) -> Result<Value> {
     if !message.is_object() {
         return Err("invalid_params");
@@ -379,11 +383,11 @@ fn attachment(part: &Value) -> bool {
     !text(&part["filename"]).is_empty() || disposition(part) == "attachment"
 }
 fn decode_part(part: &Value) -> Result<String> {
+    static CHARSET: OnceLock<Regex> = OnceLock::new();
     let data = text(&part["body"]["data"]);
     if data.len() > MAX_MESSAGE * 4 / 3 + 4 {
         return Err("message_too_large");
     }
-    static CHARSET: OnceLock<Regex> = OnceLock::new();
     let re = CHARSET.get_or_init(|| {
         Regex::new(r#"(?i)(?:^|;)\s*charset\s*=\s*(?:"([^"]*)"|([^;\s]+))"#).unwrap()
     });
@@ -396,6 +400,8 @@ fn decode_part(part: &Value) -> Result<String> {
         .unwrap_or_else(|| "utf-8".into());
     Ok(decode(&charset, &bytes64(data)))
 }
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn walk(
     part: &Value,
     depth: usize,
@@ -455,46 +461,6 @@ fn calendar_text(part: &Value, depth: usize) -> Option<String> {
         .flatten()
         .find_map(|child| calendar_text(child, depth + 1))
 }
-// Be conservative: angle-bracket prose is a legitimate plain alternative.
-// Require nested markup, not merely a document-root name or closing tag in text.
-fn markup_as_text(plain: &str) -> bool {
-    let text = plain.trim();
-    if !text.starts_with('<') || !text.ends_with('>') || !text.contains("</") {
-        return false;
-    }
-    let Ok(root) = super::html::parse(text) else {
-        return false;
-    };
-    if root
-        .children
-        .iter()
-        .any(|n| n.kind == "text" && !n.text.trim().is_empty())
-    {
-        return false;
-    }
-    let Some(first) = root.children.iter().find(|n| n.kind != "text") else {
-        return false;
-    };
-    if !matches!(
-        first.name.as_str(),
-        "html" | "head" | "body" | "div" | "table" | "style" | "center" | "span" | "p"
-    ) {
-        return false;
-    }
-    let begins_with_markup = |n: &super::html::Node| {
-        n.children
-            .iter()
-            .find(|child| child.kind != "text" || !child.text.trim().is_empty())
-            .is_some_and(|child| child.kind != "text")
-    };
-    // Style text alone is ambiguous too: require a nested structural sibling.
-    if first.name == "style" {
-        return root.children.iter().any(|n| {
-            matches!(n.name.as_str(), "html" | "body" | "div" | "table") && begins_with_markup(n)
-        });
-    }
-    begins_with_markup(first)
-}
 pub fn prepare(message: &Value, now: i64) -> Result<Value> {
     prepare_content(message, now, true)
 }
@@ -506,7 +472,7 @@ pub(crate) fn prepare_for_render(message: &Value, now: i64) -> Result<Value> {
 }
 
 /// Embedded images of the message by Content-ID: data: URIs of the parts that carry their bytes
-/// (a provider that gives only an attachment id has them fetched first, see backend::reader).
+/// (a provider that gives only an attachment id has them fetched first, see `backend::reader`).
 fn inline_images(part: &Value, depth: usize, out: &mut Vec<(String, String)>) {
     if depth > 12 || out.len() >= 64 {
         return;
@@ -589,6 +555,8 @@ fn prepare_content(message: &Value, now: i64, read_html: bool) -> Result<Value> 
         json!({"summary":summarize(message,now)?,"body":{"text":body,"source":source,"bodyDirection":super::direction::resolve_body(&body,super::direction::AUTO)},"html":html,"attachments":files,"calendar":calendar}),
     )
 }
+// float-to-int `as` saturates and NaN becomes 0, which is the intended clamp
+#[allow(clippy::cast_possible_truncation)]
 pub fn request(method: &str, params: &Value) -> Result<Value> {
     if !params.is_object() {
         return Err("invalid_params");

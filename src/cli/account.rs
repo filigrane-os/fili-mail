@@ -59,25 +59,14 @@ struct EchoOff(Option<libc::termios>);
 
 impl EchoOff {
     fn new() -> Self {
-        // SAFETY: tcgetattr/tcsetattr on stdin with a zeroed, fully written termios.
-        unsafe {
-            let mut state: libc::termios = std::mem::zeroed();
-            if libc::tcgetattr(0, &mut state) != 0 {
-                return Self(None);
-            }
-            let saved = state;
-            state.c_lflag &= !libc::ECHO;
-            libc::tcsetattr(0, libc::TCSANOW, &state);
-            Self(Some(saved))
-        }
+        Self(crate::sys::echo_off())
     }
 }
 
 impl Drop for EchoOff {
     fn drop(&mut self) {
-        if let Some(saved) = self.0 {
-            // SAFETY: restores the attributes read in `new`.
-            unsafe { libc::tcsetattr(0, libc::TCSANOW, &saved) };
+        if let Some(saved) = &self.0 {
+            crate::sys::restore_terminal(saved);
         }
     }
 }

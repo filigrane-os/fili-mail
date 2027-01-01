@@ -2,18 +2,30 @@
 use fili_ui as _;
 
 pub mod appearance;
+// The cxx-qt bridge: its generated glue is unsafe (cxx-qt takes no attribute inside the bridge module)
+#[allow(unsafe_code, clippy::unnecessary_box_returns)]
 pub mod bridge;
 pub mod i18n;
 pub mod theme;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
-/// Open the window; returns the process exit code.
-unsafe extern "C" {
-    // src/gui/html/htmlview.cpp: the HTML reader as `Fili.Html 1.0`
-    fn fili_register_html_view();
+// The one C++ function of the crate outside the cxx-qt bridge
+#[allow(unsafe_code)]
+mod html {
+    unsafe extern "C" {
+        // src/gui/html/htmlview.cpp: the HTML reader as `Fili.Html 1.0`
+        fn fili_register_html_view();
+    }
+
+    /// Registers the QML type of the HTML reader: once the application object exists, before an engine loads.
+    pub fn register() {
+        // SAFETY: a C function without arguments; the caller runs it at the point Qt requires (see above)
+        unsafe { fili_register_html_view() };
+    }
 }
 
+/// Open the window; returns the process exit code.
 pub fn run() -> i32 {
     // Static initializers of the Qt side (cxx-qt types, this crate, the QML module). Named here, they are linked in:
     // the package also has a library crate, which hides them from the linker otherwise.
@@ -25,8 +37,8 @@ pub fn run() -> i32 {
     // Without a platform theme, Qt draws its own file dialog; through the portal, "Attach files" opens the desktop's
     // file chooser (Casier on Filigrane). Must be set before the application object exists.
     if std::env::var_os("QT_QPA_PLATFORMTHEME").is_none() {
-        // SAFETY: nothing else runs yet (single thread, before Qt starts)
-        unsafe { std::env::set_var("QT_QPA_PLATFORMTHEME", "xdgdesktopportal") };
+        // Nothing else runs yet (single thread, before Qt starts)
+        fili_mail::sys::set_env("QT_QPA_PLATFORMTHEME", Some("xdgdesktopportal".as_ref()));
     }
     // The log of the window process (the daemon has its own): before Qt starts, so that its messages are caught from the start
     fili_mail::logs::init(
@@ -39,10 +51,10 @@ pub fn run() -> i32 {
     let mut app = QGuiApplication::new();
     // Wayland app-id (niri rules, fili-mail.desktop)
     QGuiApplication::set_desktop_file_name(&QString::from("fili-mail"));
-    // SAFETY: registers a QML type; the application object exists and no engine has loaded yet
-    unsafe { fili_register_html_view() };
+    // The application object exists and no engine has loaded yet
+    html::register();
     let mut engine = QQmlApplicationEngine::new();
-    if let Some(mut engine) = engine.as_mut() {
+    if let Some(engine) = engine.as_mut() {
         // Development (`make run`): the QML is read from the source folders instead of the binary, so a change of a .qml file
         // needs no build. FILI_QML_DIR holds Main.qml.
         match std::env::var("FILI_QML_DIR") {

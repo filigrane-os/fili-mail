@@ -13,6 +13,7 @@ pub use types::{
 };
 
 #[cfg(test)]
+#[allow(unsafe_code)] // tests drive the OS directly (fork, flock, fifos, descriptors, environment)
 pub(crate) mod tests;
 
 #[cfg(test)]
@@ -25,4 +26,5 @@ mod read_tests;
 mod action_tests;
 
 #[cfg(test)]
+#[allow(unsafe_code)] // tests drive the OS directly (fork, flock, fifos, descriptors, environment)
 mod send_tests;

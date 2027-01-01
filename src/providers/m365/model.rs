@@ -369,7 +369,7 @@ pub(super) fn row(message: &Value, roles: &Roles) -> Result<Value, &'static str>
     Ok(resource(
         message,
         roles,
-        id,
+        &id,
         json!({
             "partId":"","mimeType":"text/plain","filename":"","headers":headers(message),
             "body":{"size":0},"parts":[],
@@ -379,23 +379,20 @@ pub(super) fn row(message: &Value, roles: &Roles) -> Result<Value, &'static str>
 
 /// The resource of a message with the payload the shared parser made of its MIME. The server's
 /// words are only what MIME cannot know: the folder, the flags and when it arrived.
-pub(super) fn full(
-    message: &Value,
-    roles: &Roles,
-    id: String,
-    payload: Value,
-    size: usize,
-) -> Value {
+pub(super) fn full(message: &Value, roles: &Roles, id: &str, payload: Value, size: usize) -> Value {
     let mut resource = resource(message, roles, id, payload);
     resource["sizeEstimate"] = json!(size);
     resource
 }
 
-fn resource(message: &Value, roles: &Roles, id: String, payload: Value) -> Value {
+fn resource(message: &Value, roles: &Roles, id: &str, payload: Value) -> Value {
     let date = instant(&message["receivedDateTime"]).or_else(|| instant(&message["sentDateTime"]));
-    json!({
+    let mut resource = json!({
         "id":id,"threadId":id,"labelIds":labels(message, roles),
         "internalDate":date.map(|date| date.timestamp_millis().to_string()).unwrap_or_default(),
-        "sizeEstimate":0,"snippet":snippet(&message["bodyPreview"]),"payload":payload,
-    })
+        "sizeEstimate":0,"snippet":snippet(&message["bodyPreview"]),
+    });
+    // Moved in: json! would copy the whole payload tree
+    resource["payload"] = payload;
+    resource
 }

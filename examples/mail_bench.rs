@@ -2,6 +2,8 @@
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use std::{hint::black_box, io::Read, time::Instant};
+// benchmark arithmetic; precision is irrelevant
+#[allow(clippy::cast_precision_loss)]
 fn main() {
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input).unwrap();

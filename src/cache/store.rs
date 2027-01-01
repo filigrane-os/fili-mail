@@ -1,3 +1,5 @@
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
 const MAX_STORE: usize = 4 * 1024 * 1024;
 
@@ -89,9 +91,7 @@ pub(super) fn call_at(root: &Path, method: &str, params: &Value) -> Result<Value
         if bytes.len() > MAX_STORE {
             return Ok(empty());
         }
-        return Ok(serde_json::from_slice(&bytes)
-            .map(|v| normalize(&v))
-            .unwrap_or_else(|_| empty()));
+        return Ok(serde_json::from_slice(&bytes).map_or_else(|_| empty(), |v| normalize(&v)));
     }
     atomic_replace(&dir, &name, &bytes)?;
     Ok(json!({"stored":true}))

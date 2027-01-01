@@ -175,7 +175,7 @@ fn display_names_with_specials_stay_one_name_in_every_address_header() {
                 .iter()
                 .map(|a| match a {
                     mailparse::MailAddr::Single(s) => s.clone(),
-                    _ => panic!("{name:?} made a group in {key}"),
+                    mailparse::MailAddr::Group(_) => panic!("{name:?} made a group in {key}"),
                 })
                 .collect();
             assert_eq!(
@@ -305,17 +305,17 @@ fn composed_lists_name_the_recipients_that_were_typed() {
         "Team: ",
         "(Sales) ",
     ];
-    let mut seed: u64 = 0x9e3779b97f4a7c15;
-    for _ in 0..200000 {
+    let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+    for _ in 0..200_000 {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
         let mut x = seed;
-        let typed: String = (0..(seed % 10) as usize + 1)
+        let typed: String = (0..=((seed % 10) as usize))
             .map(|_| {
                 x = x
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
                 pieces[((x >> 33) as usize) % pieces.len()]
             })
             .collect();

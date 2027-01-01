@@ -302,7 +302,7 @@ pub(super) fn icloud_username(account: &str) -> Result<String, &'static str> {
     let settings = crate::auth::settings("imap", account)?;
     let host = settings["imap"]["imapHost"].as_str().unwrap_or("").trim();
     let email = settings["email"].as_str().unwrap_or("").trim();
-    let domain = email.rsplit_once('@').map(|(_, value)| value).unwrap_or("");
+    let domain = email.rsplit_once('@').map_or("", |(_, value)| value);
     if !host.eq_ignore_ascii_case("imap.mail.me.com")
         && !["icloud.com", "me.com", "mac.com"]
             .iter()
@@ -432,13 +432,14 @@ fn nested_href(xml: &str, container: &[u8]) -> Result<String, &'static str> {
                 }
                 stack.pop();
             }
-            Ok(Event::Eof) => return Err("calendar_invalid_response"),
-            Err(_) => return Err("calendar_invalid_response"),
+            Ok(Event::Eof) | Err(_) => return Err("calendar_invalid_response"),
             _ => {}
         }
     }
 }
 
+// Independent facts read from one DAV response, not a state machine
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Default)]
 struct DavCalendar {
     href: String,
@@ -460,11 +461,13 @@ fn attribute_name(
         return attribute
             .decode_and_unescape_value(reader.decoder())
             .ok()
-            .map(|value| value.into_owned());
+            .map(std::borrow::Cow::into_owned);
     }
     None
 }
 
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 fn dav_calendars(
     xml: &str,
     base: &Url,
@@ -538,9 +541,9 @@ fn dav_calendars(
                 if name == capture.as_slice() {
                     if let Some(value) = current.as_mut() {
                         if name == b"href" && value.href.is_empty() {
-                            value.href = captured.trim().to_owned();
+                            captured.trim().clone_into(&mut value.href);
                         } else if name == b"displayname" {
-                            value.name = captured.trim().to_owned();
+                            captured.trim().clone_into(&mut value.name);
                         }
                     }
                     capture.clear();

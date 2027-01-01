@@ -36,7 +36,7 @@ impl Drop for TestAppDirsOverride {
     fn drop(&mut self) {
         *TEST_OVERRIDE
             .lock()
-            .unwrap_or_else(|error| error.into_inner()) = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 }
 
@@ -47,7 +47,7 @@ pub(crate) fn install_test_override(
 ) -> Result<TestAppDirsOverride, &'static str> {
     let mut current = TEST_OVERRIDE
         .lock()
-        .unwrap_or_else(|error| error.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if current.is_some() {
         return Err("test_directories_override_active");
     }
@@ -60,7 +60,7 @@ impl AppDirs {
         #[cfg(test)]
         if let Some(override_dirs) = TEST_OVERRIDE
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
         {
             return Ok(override_dirs.dirs);
@@ -81,7 +81,7 @@ impl AppDirs {
         #[cfg(test)]
         if let Some(override_dirs) = TEST_OVERRIDE
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
         {
             return Ok(override_dirs.home);
@@ -150,8 +150,7 @@ impl AppDirs {
                 let root = |key, fallback| {
                     env(key)
                         .filter(|p| !p.is_empty())
-                        .map(PathBuf::from)
-                        .unwrap_or(fallback)
+                        .map_or(fallback, PathBuf::from)
                 };
                 let config = absolute(root("XDG_CONFIG_HOME", home.join(".config")))?;
                 let downloads = download_root(&env, &home, &config);
@@ -253,13 +252,14 @@ fn linux_downloads(home: &Path, config: &Path) -> PathBuf {
 fn download_root(env: &impl Fn(&str) -> Option<OsString>, home: &Path, config: &Path) -> PathBuf {
     env("XDG_DOWNLOAD_DIR")
         .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| linux_downloads(home, config))
+        .map_or_else(|| linux_downloads(home, config), PathBuf::from)
 }
 #[cfg(all(test, unix))]
 mod download_tests {
     use super::*;
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    // a fifo has no std API: mkfifo over libc
+    #[allow(unsafe_code)]
     #[test]
     fn fifo_and_oversized_user_dirs_never_block_or_allocate_their_contents() {
         let root = std::env::temp_dir()
@@ -269,6 +269,7 @@ mod download_tests {
         std::fs::create_dir(&root).unwrap();
         let path = root.join("user-dirs.dirs");
         let raw = CString::new(path.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path that outlives the call
         assert_eq!(unsafe { libc::mkfifo(raw.as_ptr(), 0o600) }, 0);
         let start = std::time::Instant::now();
         assert_eq!(linux_downloads(&root, &root), root.join("Downloads"));
@@ -350,7 +351,7 @@ mod override_tests {
         assert!(
             TEST_OVERRIDE
                 .lock()
-                .unwrap_or_else(|error| error.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .is_none(),
             "dropping the fixture must restore native directory discovery"
         );

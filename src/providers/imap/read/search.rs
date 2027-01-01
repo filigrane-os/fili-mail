@@ -1,6 +1,9 @@
 //! Bounded account-wide scans with portable page cursors. In-progress work has
 //! a continuation; completed snapshots are only a disposable paging cache.
+#[allow(clippy::wildcard_imports)]
+// split from the parent module: shares its imports and helpers
 use super::*;
+use std::fmt::Write as _;
 mod cursor;
 mod page;
 use cursor::{Cursor, Position};
@@ -133,7 +136,7 @@ fn token() -> Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn has_role(folder: &Folder, boxes: &Mailboxes, role: &str) -> bool {
+pub(super) fn has_role(folder: &Folder, boxes: &Mailboxes, role: &str) -> bool {
     folder
         .flags
         .iter()
@@ -142,6 +145,22 @@ fn has_role(folder: &Folder, boxes: &Mailboxes, role: &str) -> bool {
             .special
             .get(role)
             .is_some_and(|name| name == &folder.name)
+}
+
+/// Spam and the trash: a search of the account does not show what they hold.
+pub(super) fn is_excluded(folder: &Folder, boxes: &Mailboxes) -> bool {
+    has_role(folder, boxes, "\\trash")
+        || has_role(folder, boxes, "\\junk")
+        || [
+            "trash",
+            "deleted items",
+            "deleted messages",
+            "junk",
+            "junk email",
+            "spam",
+        ]
+        .iter()
+        .any(|name| folder.name.eq_ignore_ascii_case(name))
 }
 
 fn plan(boxes: &Mailboxes, p: &Value, criteria: String) -> Result<Snapshot> {
@@ -166,18 +185,7 @@ fn plan(boxes: &Mailboxes, p: &Value, criteria: String) -> Result<Snapshot> {
         if has_role(folder, boxes, "\\noselect") || has_role(folder, boxes, "\\flagged") {
             continue;
         }
-        let excluded = has_role(folder, boxes, "\\trash")
-            || has_role(folder, boxes, "\\junk")
-            || [
-                "trash",
-                "deleted items",
-                "deleted messages",
-                "junk",
-                "junk email",
-                "spam",
-            ]
-            .iter()
-            .any(|name| folder.name.eq_ignore_ascii_case(name));
+        let excluded = is_excluded(folder, boxes);
         // Excluded folders are read only to subtract their membership from All.
         if excluded && !aggregate {
             continue;
@@ -234,14 +242,14 @@ fn selected_number(data: &[u8], wanted: &str) -> Result<u32> {
     for row in nodes(data)? {
         if row.len() >= 3 && row[0].is("*") && row[1].is("OK") {
             let code = row[2].string()?;
-            if let Some((name, value)) = code.trim_matches(['[', ']']).split_once(' ') {
-                if name.eq_ignore_ascii_case(wanted) {
-                    return value
-                        .parse::<u32>()
-                        .ok()
-                        .filter(|n| *n > 0)
-                        .ok_or("imap_invalid_response");
-                }
+            if let Some((name, value)) = code.trim_matches(['[', ']']).split_once(' ')
+                && name.eq_ignore_ascii_case(wanted)
+            {
+                return value
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or("imap_invalid_response");
             }
         }
     }
@@ -508,6 +516,8 @@ impl Snapshot {
     }
 }
 
+// one linear sequence of steps; splitting it would scatter the flow
+#[allow(clippy::too_many_lines)]
 pub(super) async fn call(p: &Value) -> Result<Value> {
     let raw = p["query"]
         .as_str()
@@ -524,15 +534,17 @@ pub(super) async fn call(p: &Value) -> Result<Value> {
     } else {
         Some(Cursor::decode(page, owner, &criteria)?)
     };
-    let id = if !continuation.is_empty() {
+    let id = if continuation.is_empty() {
+        cursor.as_ref().map_or("", |c| c.snapshot.as_str())
+    } else {
         if continuation.len() > 128 || !safe(continuation) {
             return Err("invalid_params");
         }
         continuation
-    } else {
-        cursor.as_ref().map_or("", |c| c.snapshot.as_str())
     };
-    let cached = if !id.is_empty() {
+    let cached = if id.is_empty() {
+        None
+    } else {
         let mut snapshots = SNAPSHOTS.get_or_init(Default::default).lock().await;
         snapshots.retain(|s| s.since.elapsed() < TTL);
         let index = snapshots.iter().position(|s| {
@@ -548,8 +560,6 @@ pub(super) async fn call(p: &Value) -> Result<Value> {
                 }
         });
         index.map(|index| snapshots.remove(index))
-    } else {
-        None
     };
     let mut snapshot = if let Some(mut snapshot) = cached {
         if continuation.is_empty() {
@@ -663,7 +673,7 @@ fn fetch_set(matches: &[u32], inventory: &[u32]) -> String {
         if matches[at] == first {
             set.push_str(&first.to_string());
         } else {
-            set.push_str(&format!("{first}:{}", matches[at]));
+            let _ = write!(set, "{first}:{}", matches[at]);
         }
         at += 1;
     }
@@ -673,6 +683,8 @@ fn fetch_set(matches: &[u32], inventory: &[u32]) -> String {
     set
 }
 
+// the similar names are distinct words
+#[allow(clippy::similar_names)]
 fn fetched(data: &[u8], window: &[u32], identity: Identity) -> Result<Vec<Message>> {
     let mut found = BTreeMap::new();
     for row in nodes(data)? {
@@ -694,8 +706,7 @@ fn fetched(data: &[u8], window: &[u32], identity: Identity) -> Result<Vec<Messag
                         pair[1].string()?.trim(),
                         "%d-%b-%Y %H:%M:%S %z",
                     )
-                    .map(|date| date.timestamp_millis())
-                    .unwrap_or(0),
+                    .map_or(0, |date| date.timestamp_millis()),
                 );
             }
             if identity == Identity::Candidate
@@ -721,36 +732,36 @@ fn fetched(data: &[u8], window: &[u32], identity: Identity) -> Result<Vec<Messag
                 id = Some(Sha256::digest(bytes).into());
             }
         }
-        if let (Some(uid), Some(date)) = (uid, date) {
-            if window.binary_search(&uid).is_ok() {
-                if matches!(
-                    identity,
-                    Identity::EmailId | Identity::GmailId | Identity::Content
-                ) && id.is_none()
-                {
-                    return Err("imap_invalid_response");
-                }
-                let candidate = if identity == Identity::Candidate {
-                    let mut hash = Sha256::new();
-                    hash.update(size.ok_or("imap_invalid_response")?.to_be_bytes());
-                    // An absent Message-ID is an empty field, never a wildcard:
-                    // the size still has to match before any body is read.
-                    hash.update(header.ok_or("imap_invalid_response")?);
-                    Some(hash.finalize().into())
-                } else {
-                    None
-                };
-                found.insert(
-                    uid,
-                    Message {
-                        uid,
-                        date,
-                        size: size.unwrap_or(0),
-                        identity: id,
-                        candidate,
-                    },
-                );
+        if let (Some(uid), Some(date)) = (uid, date)
+            && window.binary_search(&uid).is_ok()
+        {
+            if matches!(
+                identity,
+                Identity::EmailId | Identity::GmailId | Identity::Content
+            ) && id.is_none()
+            {
+                return Err("imap_invalid_response");
             }
+            let candidate = if identity == Identity::Candidate {
+                let mut hash = Sha256::new();
+                hash.update(size.ok_or("imap_invalid_response")?.to_be_bytes());
+                // An absent Message-ID is an empty field, never a wildcard:
+                // the size still has to match before any body is read.
+                hash.update(header.ok_or("imap_invalid_response")?);
+                Some(hash.finalize().into())
+            } else {
+                None
+            };
+            found.insert(
+                uid,
+                Message {
+                    uid,
+                    date,
+                    size: size.unwrap_or(0),
+                    identity: id,
+                    candidate,
+                },
+            );
         }
     }
     Ok(found.into_values().collect())

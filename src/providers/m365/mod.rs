@@ -70,7 +70,7 @@ pub(crate) fn validate_message_id(id: &str) -> Result<(), &'static str> {
 }
 
 /// An Omamail message id for a Graph id, for tests of code that takes ids.
-#[cfg(test)]
+#[cfg(all(test, feature = "agent"))]
 pub(crate) fn encode_id_for_test(graph_id: &str) -> String {
     ids::encode(graph_id).unwrap()
 }
