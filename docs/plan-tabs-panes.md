@@ -25,6 +25,9 @@ Facteur gets the tabs and panes of Casier and Aéroport (kit fili-ui: `FiliTabBa
    from `Main.qml` into `MailView.qml`; `MailPane.qml` holds a view with its `MessageList` and `Reader`. The window
    reads `view` (the active pane's). `listed` answers go to the pane whose generation they carry (one counter for the
    window). No visible change.
+   Done: `MailView.qml`, `MailPane.qml`; the window keeps `mailPanes` and `activePane`, and its `view`, `reader` and
+   `messageList` are those of the active pane (`scripts/check-pane-names.py`: a component with a property of the same name
+   hides them). Still window-wide, to route per pane in step 3: `onOpened`, `choose`, `readTabs` and `loadLabels`.
 2. **Tabs.** A tab bar of real tabs: New Tab (Ctrl+T, opens the current folder), Close Tab (Ctrl+W), next/previous
    (Ctrl+Tab), move, detach to a new window, and the right-click menu of Casier (Pin, Close, Close Other Tabs, Close
    Tabs to the Right). Ctrl+click or middle click on a sidebar folder opens it in a new tab. The category and pinned

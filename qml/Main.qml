@@ -70,476 +70,16 @@ ApplicationWindow {
     title: "Facteur"
 
     property var accounts: []
-    // State of the message list shown: account, mailbox, search, rows, selection (one per pane in the end)
-    Item {
-        id: view
-        visible: false
-
-        property string account: ""
-
-        property string mailbox: "inbox"
-
-        // In the Trash, moving to the trash is pointless: its button becomes "Empty Trash" (where the account can)
-        readonly property bool inTrash: mailbox === "trash"
-
-        readonly property bool canEmptyTrash: inTrash && !unified && providerIsImap(account)
-
-        // "All" / "Unread" of the Inbox group: the inboxes of every account in one list (mailbox "all" / "allunread").
-        // A row id is then "<account>\u001f<id>" (ids of two IMAP accounts can be the same).
-        readonly property bool unified: mailbox === "all" || mailbox === "allunread"
-
-        function splitId(id) {
-            const i = id.indexOf(sep);
-            return i < 0 ? { acct: account, id: id } : { acct: id.slice(0, i), id: id.slice(i + 1) };
-        }
-
-        readonly property var selectedRef: splitId(selectedId)
-
-        property int unifiedPending: 0
-
-        // What an account lists for the current mailbox and tab: {box, query}, or null when the account has nothing for that tab
-        // (a category its folders are not mapped to). "folder:NAME" (IMAP) goes through as is.
-        function listSpec(acct) {
-            // A search looks at every message, read or not, whatever the tab: only a label or a folder on screen limits it
-            if (query !== "" && !mailbox.startsWith("label:"))
-                return { box: unified || mailbox === "unread" ? "inbox" : mailbox, query: query };
-            let box = mailbox === "all" ? "inbox" : mailbox === "allunread" ? "unread" : mailbox.startsWith("label:") ? "archive" : mailbox;
-            let q = query;
-            if (mailbox.startsWith("label:")) {
-                q = ("label:\"" + mailbox.slice(6) + "\" " + query).trim();
-            } else if (categoriesOn()) {
-                if (providerOf(acct) === "gmail") {
-                    box = "inbox";
-                    q = ("category:" + category + (mailbox === "allunread" ? " is:unread" : "") + " " + query).trim();
-                } else if (category !== "primary") {
-                    const folder = (catMaps[acct] || {})[category];
-                    if (!folder) return null;
-                    box = "folder:" + folder;
-                }
-            }
-            return { box: box, query: q };
-        }
-
-        function listBox() { const sp = listSpec(account); return sp ? sp.box : "inbox"; }
-
-        function listQuery() { const sp = listSpec(account); return sp ? sp.query : query; }
-
-        // Gmail sorts the inbox in categories (tabs above the list)
-        property string category: "primary"
-
-        function isGmail() { const a = accounts.find(x => x.id === account); return !!a && a.provider === "gmail"; }
-
-        function categoriesOn() { return (mailbox === "inbox" || unified) && categoryTabs; }
-
-        readonly property string currentTab: categoriesOn() ? "cat:" + category : "box:" + mailbox
-
-        // Search text applied to the list (typed text waits a moment in the toolbar field)
-        property string query: ""
-
-        // Places visited (account, mailbox, search) for the back and forward buttons
-        property var history: []
-
-        property int hindex: -1
-
-        property bool navigating: false
-
-        property string selectedId: ""
-
-        property string listError: ""
-
-        property bool loading: false
-
-        // Something is being waited for that the rows on screen do not show: an empty list, or a search
-        readonly property bool busy: loading && (messages.count === 0 || query !== "")
-
-        property ListModel messages: ListModel {}
-
-        // The Drafts mailbox lists the ones kept here first (the server does not have them)
-        function showLocalDrafts() {
-            for (let i = messages.count - 1; i >= 0; i--)
-                if (messages.get(i).id.startsWith("draft:")) messages.remove(i);
-            if (mailbox !== "drafts" || query !== "" || account === "") return;
-            const mine = localDrafts().filter(d => d.account === account && pendingIndex(d.key) < 0).sort((a, b) => b.savedAt - a.savedAt);
-            for (let i = messages.count - 1; i >= 0; i--)
-                if (mine.some(d => d.serverDraft && messages.get(i).id.endsWith(d.serverDraft))) messages.remove(i);
-            mine.forEach((d, i) => messages.insert(i, { id: "draft:" + d.key, acct: "", date: "", attach: false, labels: "[]", from: Facteur.tr("Draft"), email: "", subject: d.subject || Facteur.tr("(no subject)"), snippet: (d.body || "").replace(/\s+/g, " ").trim().slice(0, 120), time: d.to || "", unread: false, starred: false, checked: false }));
-        }
-
-        function visit() {
-            if (navigating || account === "")
-                return;
-            const here = { account: account, mailbox: mailbox, query: query };
-            const kept = history.slice(0, hindex + 1);
-            const last = kept.length > 0 ? kept[kept.length - 1] : null;
-            if (last && last.account === here.account && last.mailbox === here.mailbox && last.query === here.query)
-                return;
-            kept.push(here);
-            history = kept.slice(-50);
-            hindex = history.length - 1;
-        }
-
-        function go(step) {
-            const i = hindex + step;
-            if (i < 0 || i >= history.length)
-                return;
-            navigating = true;
-            hindex = i;
-            const p = history[i];
-            if (searchInput.text !== p.query) searchInput.text = p.query;
-            query = p.query;
-            account = p.account;
-            mailbox = p.mailbox;
-            navigating = false;
-        }
-
-        // Unread rows of the list, kept up to date as the rows change (a binding cannot see a role change by itself)
-        property int unreadTotal: 0
-
-        function updateUnreadTotal() { unreadTotal = unreadCount() }
-
-        // Counts the changes of the rows: bindings that read rows by position depend on it
-        property int listRev: 0
-
-        Connections {
-            target: view.messages
-            function onDataChanged() { view.updateUnreadTotal() }
-            function onRowsInserted() { view.updateUnreadTotal(); view.listRev++ }
-            function onRowsRemoved() { view.updateUnreadTotal(); view.listRev++ }
-            function onRowsMoved() { view.listRev++ }
-            function onModelReset() { view.updateUnreadTotal(); view.listRev++ }
-        }
-
-        function unreadCount() {
-            let n = 0;
-            for (let i = 0; i < messages.count; i++)
-                if (messages.get(i).unread) n++;
-            return n;
-        }
-
-        // Messages ticked for a batch action (checkbox, Ctrl/Shift+click, X, Ctrl+A); empty: actions apply to the open message
-        property int checkedCount: 0
-
-        property bool checkedAnyUnread: false
-
-        property bool checkedAllStarred: false
-
-        property int checkAnchor: -1
-
-        function recount() {
-            let n = 0, unread = false, starred = n === 0;
-            for (let i = 0; i < messages.count; i++) {
-                const m = messages.get(i);
-                if (!m.checked) continue;
-                n++;
-                if (m.unread) unread = true;
-                if (!m.starred) starred = false;
-            }
-            checkedCount = n;
-            checkedAnyUnread = unread;
-            checkedAllStarred = n > 0 && starred;
-        }
-
-        function checkedIds() {
-            const ids = [];
-            for (let i = 0; i < messages.count; i++)
-                if (messages.get(i).checked) ids.push(messages.get(i).id);
-            return ids;
-        }
-
-        function clearChecks() {
-            for (let i = 0; i < messages.count; i++)
-                if (messages.get(i).checked) messages.setProperty(i, "checked", false);
-            checkAnchor = -1;
-            recount();
-        }
-
-        // mode 0: toggle one row; 1: range from the last toggled row (Shift+click)
-        function check(index, mode) {
-            if (index < 0 || index >= messages.count) return;
-            if (mode === 1 && checkAnchor >= 0) {
-                const a = Math.min(checkAnchor, index), b = Math.max(checkAnchor, index);
-                for (let i = a; i <= b; i++) messages.setProperty(i, "checked", true);
-            } else {
-                messages.setProperty(index, "checked", !messages.get(index).checked);
-                checkAnchor = index;
-            }
-            recount();
-        }
-
-        function checkAll() {
-            for (let i = 0; i < messages.count; i++) messages.setProperty(i, "checked", true);
-            recount();
-        }
-
-        // Next page of the list (token of the last answer), fetched when the end of the list comes near
-        property string nextToken: ""
-
-        property bool loadingMore: false
-
-        property int autoPages: 0
-
-        // Search on IMAP: the headers of every folder, from the local index. The content of the messages is slow to read (the
-        // server goes through all of them): only when asked for, its results then join the list.
-        // "" (not asked), "running" or "done"
-        property string contentSearch: ""
-        property int contentPending: 0
-        // Number of the content search, given to its requests as a negative generation: a refresh does not lose its answers
-        property int contentGen: 0
-        // The search it belongs to (account, mailbox, words)
-        property string contentOf: ""
-        // Next page of the content results, by account
-        property var contentTokens: ({})
-        function isImapAccount(acct) { const p = providerOf(acct); return p === "imap" || p === "outlook"; }
-        // The accounts of the list whose search only read the headers
-        readonly property var headerOnly: query === "" ? [] : accounts.filter(a => (unified || a.id === account) && isImapAccount(a.id)).map(a => a.id)
-        function sentQuery(acct, q) { return query !== "" && isImapAccount(acct) ? "scope:headers " + q : q; }
-        function forgetContent() { contentGen++; contentSearch = ""; contentPending = 0; contentTokens = ({}); }
-        function searchContent() {
-            if (headerOnly.length === 0 || contentSearch !== "") return;
-            forgetContent();
-            contentSearch = "running";
-            contentPending = headerOnly.length;
-            for (const id of headerOnly) { const sp = listSpec(id); Facteur.list(id, sp.box, sp.query, "", -contentGen); }
-        }
-        function onContentFound(acc, json) {
-            const r = JSON.parse(json);
-            // The next pages are only asked for once every account gave its first one
-            if (contentSearch === "done") loadingMore = false;
-            else if (--contentPending <= 0) contentSearch = "done";
-            const tokens = Object.assign({}, contentTokens);
-            delete tokens[acc];
-            if (r.error) notice = Facteur.tr("The search in the content was too slow: only the matches in the headers are shown");
-            else {
-                if (r.nextPageToken) tokens[acc] = r.nextPageToken;
-                addFound(r.messages, acc);
-            }
-            contentTokens = tokens;
-        }
-        // Next page of a search in the Inbox views, by account
-        property var searchTokens: ({})
-        function keepSearchToken(acc, token) {
-            const tokens = Object.assign({}, searchTokens);
-            delete tokens[acc];
-            if (query !== "" && token) tokens[acc] = token;
-            searchTokens = tokens;
-        }
-        // Search results that join the ones on screen: each at its place, newest first; a message already there (the same one
-        // can come from another folder) stays as it is
-        function addFound(list, acc) {
-            const known = new Set(), alike = new Set();
-            for (let i = 0; i < messages.count; i++) { const m = messages.get(i); known.add(m.id); alike.add(unifiedKey(m)); }
-            for (const m of list) {
-                const row = rowOf2(m, unified ? acc : "");
-                if ((listBar.unreadOnly && !m.unread) || known.has(row.id) || alike.has(unifiedKey(row))) continue;
-                let at = 0;
-                while (at < messages.count && (messages.get(at).id.startsWith("draft:") || messages.get(at).date >= row.date)) at++;
-                messages.insert(at, row);
-            }
-        }
-        readonly property bool moreBelow: nextToken !== "" || Object.keys(searchTokens).length > 0 || Object.keys(contentTokens).length > 0
-
-        function loadMore() {
-            if (loading || loadingMore || account === "" || listError !== "")
-                return;
-            const acc = Object.keys(contentTokens)[0], next = Object.keys(searchTokens)[0];
-            if (unified && query !== "" && next) {
-                loadingMore = true;
-                const sp = listSpec(next);
-                Facteur.list(next, sp.box, sentQuery(next, sp.query), searchTokens[next], listGen);
-            } else if (nextToken !== "") {
-                loadingMore = true;
-                Facteur.list(account, listBox(), sentQuery(account, listQuery()), nextToken, listGen);
-            } else if (query !== "" && contentSearch === "done" && acc) {
-                loadingMore = true;
-                const sp = listSpec(acc);
-                Facteur.list(acc, sp.box, sp.query, contentTokens[acc], -contentGen);
-            }
-        }
-
-        function appendMessages(list, known, acct) {
-            for (const m of list) {
-                const row = rowOf2(m, acct);
-                if ((!listBar.unreadOnly || m.unread) && !known.has(row.id))
-                    messages.append(row);
-            }
-        }
-
-        // A row already on screen takes the fields that changed (read, star, labels...), the others stay as they are
-        function updateRow(i, row) {
-            const cur = messages.get(i);
-            for (const k of ["date", "attach", "labels", "from", "email", "subject", "time", "unread", "starred"])
-                if (cur[k] !== row[k]) messages.setProperty(i, k, row[k]);
-        }
-
-        // A fresh first page replaces the rows on screen (the page kept from last time) in place: the messages still there stay
-        // (selection, scroll, ticks), changed ones are updated, new ones come in at their place, gone ones leave. No flicker.
-        function reconcile(list) {
-            for (let i = messages.count - 1; i >= 0; i--)
-                if (messages.get(i).id.startsWith("draft:")) messages.remove(i);
-            const fresh = [];
-            for (const m of list)
-                if (!listBar.unreadOnly || m.unread) fresh.push(rowOf2(m, ""));
-            const want = new Set(fresh.map(r => r.id));
-            for (let i = messages.count - 1; i >= 0; i--)
-                if (!want.has(messages.get(i).id)) messages.remove(i);
-            for (let k = 0; k < fresh.length; k++) {
-                let at = -1;
-                for (let j = k; j < messages.count; j++)
-                    if (messages.get(j).id === fresh[k].id) { at = j; break }
-                if (at < 0) messages.insert(k, fresh[k]);
-                else {
-                    if (at > k) messages.move(at, k, 1);
-                    updateRow(k, fresh[k]);
-                }
-            }
-            // Pages loaded further down are not part of a fresh first page
-            while (messages.count > fresh.length) messages.remove(messages.count - 1);
-        }
-
-        // One answer of an account for the unified list: its rows go in at their place, newest first, without rebuilding
-        // the list (no flicker); the accounts that answered are counted once even when a late answer of an earlier refresh
-        // arrives; a failed account shows its error only when nothing else could be listed.
-        property var unifiedAnswered: ({})
-
-        property string unifiedError: ""
-
-        // cached: the page kept from last time (shown at once; it is not an answer, nothing is counted)
-        function mergeUnified(acc, json, cached) {
-            const r = JSON.parse(json);
-            if (!cached && !unifiedAnswered[acc]) {
-                unifiedAnswered[acc] = true;
-                unifiedPending = Math.max(0, unifiedPending - 1);
-            }
-            if (r.error) {
-                unifiedError = errorText(r.error);
-            } else {
-                // Rows of the one-account list that was on screen a moment ago (no account on them) are not part of this list
-                for (let i = messages.count - 1; i >= 0; i--)
-                    if (messages.get(i).acct === "" && !messages.get(i).id.startsWith("draft:")) messages.remove(i);
-                // The account's messages that are no longer in its page leave (not those found in the content)
-                if (!cached && contentSearch === "") {
-                    const here = new Set(r.messages.map(m => acc + sep + m.id));
-                    for (let i = messages.count - 1; i >= 0; i--)
-                        if (messages.get(i).acct === acc && !here.has(messages.get(i).id)) messages.remove(i);
-                }
-                const index = {};
-                const known = new Set();
-                for (let i = 0; i < messages.count; i++) { const m = messages.get(i); index[unifiedKey(m)] = i; known.add(m.id); }
-                for (const m of r.messages) {
-                    const id = acc + sep + m.id;
-                    if ((listBar.unreadOnly || (mailbox === "allunread" && query === "")) && !m.unread) continue;
-                    if (known.has(id)) { const i = rowOf(id); if (i >= 0) updateRow(i, rowOf2(m, acc)); continue }
-                    const row = { id: id, acct: acc, date: m.date || "", attach: m.hasAttachment === true, labels: JSON.stringify(m.labelIds || []), from: win.senderOf(m), email: m.from.email || "", subject: m.subject, snippet: m.snippet || "", time: m.time, unread: m.unread, starred: m.starred, checked: false };
-                    const twin = index[unifiedKey(row)];
-                    if (twin !== undefined) {
-                        const other = messages.get(twin).acct;
-                        // Two messages of one account that look alike are two messages; only a copy in another account is a twin
-                        if (other === acc || providerOf(other) !== "gmail" || providerOf(acc) === "gmail") continue;
-                        messages.remove(twin);
-                        for (const k in index) if (index[k] > twin) index[k]--;
-                        delete index[unifiedKey(row)];
-                    }
-                    let at = 0;
-                    while (at < messages.count && messages.get(at).date >= row.date) at++;
-                    messages.insert(at, row);
-                    for (const k in index) if (index[k] >= at) index[k]++;
-                    index[unifiedKey(row)] = at;
-                }
-            }
-            if (!cached && unifiedPending === 0) {
-                loading = false;
-                if (unifiedError !== "") {
-                    if (messages.count === 0) listError = unifiedError; else notice = unifiedError;
-                    unifiedError = "";
-                }
-            }
-        }
-
-        // Counts the refreshes: an answer carries the number of the refresh that asked for it
-        property int listGen: 0
-
-        function refresh() {
-            listGen++;
-            // The same search again keeps what was found in the content (and a search still running); another list, or rows
-            // cleared since (the "unread only" filter), forgets it
-            const search = query === "" ? "" : JSON.stringify([unified ? "" : account, mailbox, query]);
-            if (search !== contentOf || (messages.count === 0 && contentSearch === "done")) forgetContent();
-            contentOf = search;
-            // What the mailbox showed last time, at once; the server's answer replaces it
-            if (unified) {
-                nextToken = "";
-                loadingMore = false;
-                checkedCount = 0;
-                checkAnchor = -1;
-                countUnread();
-                loading = true;
-                listError = "";
-                unifiedAnswered = ({});
-                unifiedError = "";
-                unifiedPending = 0;
-                searchTokens = ({});
-                // Nothing on screen yet: the pages kept from last time first (whole mailboxes at once), the answers follow
-                if (messages.count === 0) {
-                    for (const a of accounts) {
-                        const sp = listSpec(a.id);
-                        const kept = sp && sp.query === "" ? Facteur.cachedList(a.id, sp.box) : "";
-                        if (kept !== "") { try { mergeUnified(a.id, kept, true) } catch (e) {} }
-                    }
-                }
-                for (const a of accounts) {
-                    const sp = listSpec(a.id);
-                    if (!sp) continue;
-                    unifiedPending++;
-                    Facteur.list(a.id, sp.box, sentQuery(a.id, sp.query), "", listGen);
-                }
-                if (unifiedPending === 0) { messages.clear(); loading = false; }
-                return;
-            }
-            if (!unified && account !== "" && categoriesOn() && listSpec(account) === null) {
-                messages.clear();
-                loading = false;
-                listError = "";
-                checkedCount = 0;
-                return;
-            }
-            if (messages.count === 0 && account !== "" && query === "") {
-                // The engine keeps a page under the mailbox alone, or "mailbox#category" for a Gmail category (a `category:` query)
-                const kept = Facteur.cachedList(account, listBox() + (categoriesOn() && isGmail() ? "#" + category : ""));
-                if (kept !== "") {
-                    try { appendMessages(JSON.parse(kept).messages || [], new Set()) } catch (e) {}
-                }
-                showLocalDrafts();
-            }
-            nextToken = "";
-            autoPages = 0;
-            loadingMore = false;
-            checkedCount = 0;
-            checkAnchor = -1;
-            if (account === "")
-                return;
-            countUnread();
-            loading = true;
-            listError = "";
-            Facteur.list(account, listBox(), sentQuery(account, listQuery()), "", listGen);
-        }
-
-        function rowOf(id) {
-            for (let i = 0; i < messages.count; i++)
-                if (messages.get(i).id === id)
-                    return i;
-            return -1;
-        }
-
-        onSelectedIdChanged: if (selectedId === "") reader.loadingNext = false
-
-        onAccountChanged: { readTabs(); category = "primary"; messages.clear(); selectedId = ""; reader.summary = null; if (mailbox.startsWith("label:") || mailbox.startsWith("folder:") || unified) mailbox = "inbox"; loadLabels(); visit(); refresh() }
-
-        onMailboxChanged: { readTabs(); messages.clear(); selectedId = ""; reader.summary = null; visit(); refresh() }
-
-        onCategoryChanged: { if (categoriesOn()) { messages.clear(); selectedId = ""; reader.summary = null; refresh() } }
-
-        onQueryChanged: { messages.clear(); selectedId = ""; reader.summary = null; visit(); refresh() }
-    }
+    // The panes of the window; the sidebar, the header, the footer and the commands act on the active one
+    readonly property list<MailPane> mailPanes: [firstPane]
+    property MailPane activePane: firstPane
+    readonly property MailView view: activePane.view
+    readonly property MessageList messageList: activePane.list
+    readonly property Reader reader: activePane.reader
+    // Every list asked for gets its own number, whatever the pane: the answer finds its view with it
+    property int generations: 0
+    function nextGeneration() { return ++generations; }
+    function showSearch(text) { if (searchInput.text !== text) searchInput.text = text; }
 
     // Where the reader sits: "side" (beside the list), "bottom" (under it) or "auto": beside as soon as the window is wide
     // enough for a message to read well next to the list (list 340 + reader 520, the sidebar included), under it below that.
@@ -1483,61 +1023,7 @@ ApplicationWindow {
             win.categoryCounts = next;
         }
         function onListed(acc, box, rawQry, json, generation) {
-            if (generation < 0) { if (-generation === view.contentGen) view.onContentFound(acc, json); return; }
-            // The answer of a list asked before the last refresh (another mailbox, tab or filter) is not for this list
-            if (generation !== view.listGen) return;
-            const qry = rawQry.startsWith("scope:headers ") ? rawQry.slice(14) : rawQry;
-            if (view.unified) {
-                const sp = view.listSpec(acc);
-                if (!sp || box !== sp.box || qry !== sp.query) return;
-                const page = JSON.parse(json);
-                view.keepSearchToken(acc, page.nextPageToken);
-                // Pages are only asked for once every account answered
-                if (view.loadingMore) {
-                    view.loadingMore = false;
-                    if (page.error) win.notice = win.errorText(page.error); else view.addFound(page.messages, acc);
-                } else view.mergeUnified(acc, json);
-                return;
-            }
-            if (acc !== view.account || box !== view.listBox() || qry !== view.listQuery())
-                return;
-            const r = JSON.parse(json);
-            const more = r.append === true || (!!r.error && view.loadingMore);
-            if (more && !view.loadingMore)
-                return; // the answer of a list that was refreshed since
-            view.loadingMore = false;
-            if (more && r.error) {
-                win.notice = win.errorText(r.error);
-                return;
-            }
-            view.loading = false;
-            // A plain refresh with rows on screen (the page kept from last time) updates them in place and fails quietly
-            const keep = !more && view.messages.count > 0 && (qry === "" || view.contentSearch !== "");
-            if (r.error) {
-                if (keep) { win.notice = win.errorText(r.error); return }
-                if (!more) view.messages.clear();
-                view.listError = win.errorText(r.error);
-                return;
-            }
-            view.nextToken = r.nextPageToken || "";
-            if (view.contentSearch !== "") {
-                view.addFound(r.messages, acc);
-            } else if (keep) {
-                view.reconcile(r.messages);
-            } else {
-                if (!more) view.messages.clear();
-                const known = new Set();
-                if (more)
-                    for (let i = 0; i < view.messages.count; i++) known.add(view.messages.get(i).id);
-                view.appendMessages(r.messages, known);
-            }
-            view.showLocalDrafts();
-            // "Unread only" filters the pages as they come: while few rows pass and more pages exist, fetch some more
-            // (a few pages at most, so a mailbox without unread mail does not read everything)
-            if (listBar.unreadOnly && view.nextToken !== "" && view.messages.count < 25 && view.autoPages < 4) {
-                view.autoPages++;
-                Qt.callLater(view.loadMore);
-            }
+            for (const p of win.mailPanes) if (p.view.awaits(generation)) { p.view.listed(acc, box, rawQry, json, generation); return; }
         }
         // Menu of the fili-bar (fili-mail ctl action NAME)
         function onCommand(name) {
@@ -1823,7 +1309,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+3"]; enabled: view.categoriesOn(); onActivated: view.category = win.categories[2].key }
     Shortcut { sequences: ["Ctrl+4"]; enabled: view.categoriesOn(); onActivated: view.category = win.categories[3].key }
     Shortcut { sequences: ["Ctrl+5"]; enabled: view.categoriesOn(); onActivated: view.category = win.categories[4].key }
-    Shortcut { sequences: ["Ctrl+U"]; enabled: !win.adding && view.account !== ""; onActivated: listBar.unreadOnly = !listBar.unreadOnly }
+    Shortcut { sequences: ["Ctrl+U"]; enabled: !win.adding && view.account !== ""; onActivated: view.unreadOnly = !view.unreadOnly }
     Shortcut { sequences: ["Ctrl+Shift+P"]; enabled: !win.adding; onActivated: win.togglePreview() }
     Shortcut { sequences: ["Ctrl+Shift+H"]; enabled: !win.composing && !win.adding; onActivated: reader.textMode = !reader.textMode }
     Shortcut { sequences: ["Ctrl+Alt+L"]; onActivated: debug.open = !debug.open }
@@ -1909,7 +1395,7 @@ ApplicationWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: FiliTheme.space1
                 FiliIconButton { width: 30; height: 30; iconSize: 18; accented: win.attending; ink: win.onAccent; name: "refresh"; tip: Facteur.tr("Refresh"); onClicked: view.refresh() }
-                FiliIconButton { width: 30; height: 30; iconSize: 18; accented: win.attending; ink: win.onAccent; name: "mail-unread"; toggled: listBar.unreadOnly; tip: Facteur.tr("Unread only"); hint: "Ctrl+U"; onClicked: listBar.unreadOnly = !listBar.unreadOnly }
+                FiliIconButton { width: 30; height: 30; iconSize: 18; accented: win.attending; ink: win.onAccent; name: "mail-unread"; toggled: view.unreadOnly; tip: Facteur.tr("Unread only"); hint: "Ctrl+U"; onClicked: view.unreadOnly = !view.unreadOnly }
             }
         }
         // Title of the place and its counts (the counts in the mono font, as in every fili-* header), set by their baselines
@@ -2057,9 +1543,6 @@ ApplicationWindow {
                 // The tab system is in use; off, the band is not there at all
                 visible: win.categoryTabs
                 height: win.categoryTabs ? tabBar.height : 0
-                // Only unread messages (the list is filtered when loaded); toggled from the header
-                property bool unreadOnly: false
-                onUnreadOnlyChanged: { view.messages.clear(); view.selectedId = ""; view.refresh() }
                 FiliTabBar {
                     id: tabBar
                     width: parent.width
@@ -2077,79 +1560,13 @@ ApplicationWindow {
             // Under the tabs only: without them the line of the header is already there
             Rectangle { visible: win.categoryTabs; width: parent.width; height: visible ? FiliTheme.borderWidth : 0; color: FiliTheme.divider }
             Item {
-                id: panes
                 width: parent.width
                 height: parent.height - listBar.height - (win.categoryTabs ? FiliTheme.borderWidth : 0)
-                readonly property bool below: win.preview === "below"
-                MessageList {
-                    id: messageList
-                    width: panes.below ? panes.width : Math.max(250, Math.min(340, win.width * 0.34))
-                    height: panes.below ? Math.max(140, Math.min(panes.height * 0.4, 340)) : panes.height
-                    model: view.messages
-                    showAccount: view.unified
-                    accountInfo: { const m = {}; for (const a of win.accounts) m[a.id] = { name: a.label !== "" ? a.label : a.email, icon: /@(proton\.me|protonmail\.com|pm\.me)$/i.test(a.email || "") ? "shield" : a.provider === "gmail" ? "mail" : "server" }; return m; }
-                    labelInfo: { const m = {}; for (const a in win.accountFolders) { m[a] = {}; for (const l of win.accountFolders[a]) m[a][l.id] = { name: l.rawName, color: l.color || win.nameColor(l.rawName) }; } return m; }
-                    fallbackAccount: view.account
-                    selectedId: view.selectedId
-                    onAct: operation => win.actOnSelection(operation)
-                    onRowAct: (operation, id) => win.doAct(operation, id)
-                    inTrash: view.inTrash
-                    canEmptyTrash: view.canEmptyTrash
-                    onEmptyTrash: win.askEmptyTrash(view.account)
-                    onCheck: (index, mode) => view.check(index, mode)
-                    onCheckAll: view.checkAll()
-                    onClearChecks: view.clearChecks()
-                    checkedCount: view.checkedCount
-                    checkedAnyUnread: view.checkedAnyUnread
-                    checkedAllStarred: view.checkedAllStarred
-                    onStep: delta => win.step(delta)
-                    loading: view.busy && view.listError === ""
-                    emptyText: view.listError !== "" ? view.listError : view.categoriesOn() && view.listSpec(view.account) === null && !view.unified ? Facteur.tr("No folder is linked to this tab. Right-click the account, Edit account, Category tabs.") : Facteur.tr("No message")
-                    onContextRequested: (index, x, y) => win.openMessageMenu(index, x, y)
-                    onChosen: id => id.startsWith("draft:") ? win.openLocalDraft(id) : win.choose(id)
-                    onNearEnd: view.loadMore()
-                    onReply: win.startCompose("reply")
-                    onReplyAll: win.startCompose("replyall")
-                    onForward: win.startCompose("forward")
-                    onSearchRequested: win.openSearch()
-                    searchQuery: view.query
-                    searchBusy: view.busy
-                    contentSearch: view.headerOnly.length === 0 ? "none" : view.contentSearch
-                    onContentRequested: view.searchContent()
-                    onSearchCleared: { searchInput.text = ""; view.query = ""; win.searchOpen = false }
-                }
-                Rectangle {
-                    x: panes.below ? 0 : messageList.width
-                    y: panes.below ? messageList.height : 0
-                    width: panes.below ? panes.width : FiliTheme.borderWidth
-                    height: panes.below ? FiliTheme.borderWidth : panes.height
-                    color: FiliTheme.divider
-                }
-                Reader {
-                    id: reader
-                    onAct: operation => win.doAct(operation, view.selectedId)
-                    inTrash: view.inTrash
-                    canEmptyTrash: view.canEmptyTrash
-                    onEmptyTrash: win.askEmptyTrash(view.account)
-                    onReply: win.startCompose("reply")
-                    onForward: win.startCompose("forward")
-                    onReplyAll: win.startCompose("replyall")
-                    onUnsubscribe: url => Qt.openUrlExternally(url)
-                    onAddToAgenda: win.addToAgenda()
-                    onLeave: win.focusPane(1)
-                    onOpenAttachment: index => Facteur.openAttachment(view.selectedRef.acct, view.selectedRef.id, reader.attachments[index].attachmentId, reader.attachments[index].filename)
-                    onSaveAllAttachments: Facteur.saveAllAttachments(view.selectedRef.acct, view.selectedRef.id, JSON.stringify(reader.attachments.filter(a => !!a.attachmentId).map(a => ({ attachmentId: a.attachmentId, filename: a.filename }))))
-                    onSaveAttachment: index => Facteur.saveAttachment(view.selectedRef.acct, view.selectedRef.id, reader.attachments[index].attachmentId, reader.attachments[index].filename)
-                    onPageMenu: (x, y, link, image) => win.openPageMenu(x, y, link, image)
-                    onAddressMenu: (x, y, address, group) => win.openAddressMenu(x, y, address, group)
-                    onSenderMenu: (x, y) => win.openSenderMenu(x, y)
-                    onTrashSender: win.actSender("trash", view.selectedRef.acct, reader.summary ? reader.summary.from.email : "")
-                    onFilterSender: win.filterSender(reader.summary ? reader.summary.from.email : "")
-                    onLoadImages: { reader.loadingImages = true; Facteur.loadImages(view.selectedRef.acct, view.selectedRef.id) }
-                    x: panes.below ? 0 : messageList.width + FiliTheme.borderWidth
-                    y: panes.below ? messageList.height + FiliTheme.borderWidth : 0
-                    width: panes.below ? panes.width : panes.width - x
-                    height: panes.below ? panes.height - y : panes.height
+                MailPane {
+                    id: firstPane
+                    anchors.fill: parent
+                    win: win
+                    below: win.preview === "below"
                 }
             }
         }
@@ -2362,7 +1779,7 @@ ApplicationWindow {
     FiltersDialog {
         id: filtersDialog
         accounts: win.accounts
-        account: view.account
+        account: win.view.account // its own `view` is the page it shows
     }
     LabelDialog {
         id: labelDialog
