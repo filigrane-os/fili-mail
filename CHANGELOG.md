@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.23.1
+
+- Large attachments leave from IMAP accounts (Proton Bridge included): up to 20 MB of files, where a message was refused as `message_too_large` from about 11.5 MB. Such a message can be read back too.
+- Sending and the copy in the Sent folder wait long enough for a large message to be uploaded.
+- A message or an attachment that is too large is refused in words, with what to do.
+
 ## 1.23.0
 
 - Themes may bring ornaments ([decor] of the theme file, see the noel theme): snow, a frame and figures around the window, in the sidebar, on dialogs and buttons. A window that is already open takes them, and gives them back, when the theme changes. Nothing changes under a theme without them (fili-ui kit v0.43.1).

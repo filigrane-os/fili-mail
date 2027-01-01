@@ -131,7 +131,9 @@ async fn append(w: &mut Wire, folder: &str, body: &[u8], flag: &str) -> Result<(
     }
     write(w, body).await?;
     write(w, b"\r\n").await?;
-    response(w, "O1", false).await?;
+    // Not `response`: a bridge uploads the whole message before it answers, which outlasts `COMMAND_BUDGET` for a
+    // large attachment. `CALL_BUDGET` still bounds the wait.
+    records(w, "O1", false, |_| Ok(()), |_| "imap_command_failed").await?;
     Ok(())
 }
 async fn delete_uid(w: &mut Wire, uid: u32) -> Result<()> {
@@ -163,7 +165,7 @@ fn raw(p: &Value) -> Result<Vec<u8>> {
         return Err("invalid_params");
     }
     let body = URL_SAFE_NO_PAD.decode(text).map_err(|_| "invalid_params")?;
-    if body.is_empty() || body.len() > crate::message::MAX_MESSAGE {
+    if body.is_empty() || body.len() > crate::message::MAX_IMAP_MESSAGE {
         return Err("invalid_params");
     }
     Ok(body)

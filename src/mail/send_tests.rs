@@ -176,7 +176,13 @@ fn every_provider_keeps_unicode_display_text_out_of_the_planned_envelope() {
 
 #[test]
 fn provider_decoded_mime_limits_accept_the_boundary_and_refuse_the_next_byte() {
-    for provider in [Provider::Imap, Provider::Outlook] {
+    let imap = crate::message::MAX_IMAP_MESSAGE;
+    assert!(send::validate_size(Provider::Imap, imap, imap * 4 / 3).is_ok());
+    assert_eq!(
+        send::validate_size(Provider::Imap, imap + 1, imap * 4 / 3 + 2),
+        Err("message_too_large")
+    );
+    for provider in [Provider::Outlook, Provider::M365] {
         assert!(send::validate_size(provider, 16 * 1024 * 1024, 22_369_622).is_ok());
         assert_eq!(
             send::validate_size(provider, 16 * 1024 * 1024 + 1, 22_369_623),
@@ -198,29 +204,27 @@ fn provider_decoded_mime_limits_accept_the_boundary_and_refuse_the_next_byte() {
 }
 
 #[tokio::test]
-async fn thirteen_mib_body_fails_imap_and_outlook_preview_before_enqueue() {
+async fn thirteen_mib_body_fails_outlook_preview_before_enqueue() {
     if tests::isolated() {
         return;
     }
     let fixture = tests::account_fixture(
-        json!({"version":1,"activeId":"imap:a@example.org","accounts":[{"provider":"imap","email":"a@example.org"},{"provider":"outlook","email":"a@example.org"}]}),
+        json!({"version":1,"activeId":"outlook:a@example.org","accounts":[{"provider":"outlook","email":"a@example.org"}]}),
     );
     let before = tests::fixture_tree(&fixture.root);
     let session = crate::backend::Session::default();
     let mut params = json!({"body":"x".repeat(13*1024*1024),"to":["to@example.org"]});
-    for provider in ["imap", "outlook"] {
-        params["account"] = json!(format!("{provider}:a@example.org"));
-        for execute in [false, true] {
-            params["execute"] = json!(execute);
-            assert!(
-                matches!(
-                    session.dispatch("mail.send", &params).await,
-                    Err("message_too_large")
-                ),
-                "oversized {provider} MIME was accepted (execute={execute})"
-            );
-            assert_eq!(tests::fixture_tree(&fixture.root), before);
-        }
+    params["account"] = json!("outlook:a@example.org");
+    for execute in [false, true] {
+        params["execute"] = json!(execute);
+        assert!(
+            matches!(
+                session.dispatch("mail.send", &params).await,
+                Err("message_too_large")
+            ),
+            "oversized MIME was accepted (execute={execute})"
+        );
+        assert_eq!(tests::fixture_tree(&fixture.root), before);
     }
 }
 
