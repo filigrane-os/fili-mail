@@ -29,6 +29,9 @@ static SEND_DELAY: AtomicU64 = AtomicU64::new(10);
 pub fn set_send_delay(seconds: u64) {
     SEND_DELAY.store(seconds.min(60), Ordering::Relaxed);
 }
+/// How long one delivery may take. Longer than the 120 s of an `imap.*` call, so that the provider's own clock, which
+/// knows whether the message left, answers first.
+const DELIVERY_BUDGET: Duration = Duration::from_secs(130);
 const MAX_ENTRIES: usize = 65536;
 const MAX_RECOVERABLE: usize = 128;
 struct State {
@@ -579,7 +582,7 @@ async fn worker(inner: Arc<Inner>, account: String) {
         drop(state);
         let request = json!({"accountId":account,"provider":entry["provider"],"payload":entry["payload"],"sendId":entry["id"]});
         let delivery = std::panic::AssertUnwindSafe((inner.executor)(request)).catch_unwind();
-        let result = tokio::time::timeout(Duration::from_secs(60), async {
+        let result = tokio::time::timeout(DELIVERY_BUDGET, async {
             delivery.await.unwrap_or(Err("outbox_delivery_unknown"))
         })
         .await;

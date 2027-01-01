@@ -26,12 +26,18 @@ pub fn query_mailbox(id: &str, mailbox: &str) -> Option<String> {
 fn quoted(text: &str) -> String {
     serde_json::to_string(text).unwrap()
 }
-fn imap_search(text: &str) -> String {
+/// One part of a typed search: an operator with its value, or a word (or a "quoted phrase").
+enum Typed {
+    Field(String, String),
+    Word(String),
+}
+/// Splits a typed search. Words are looked for one by one; quotes keep a phrase together.
+fn typed_terms(text: &str) -> Vec<Typed> {
     static TERMS: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"(?i)(from|to|subject):\s*(?:"([^"]*)"|(\S*))|(\S+)"#).unwrap()
+        regex::Regex::new(r#"(?i)(from|to|subject):\s*(?:"([^"]*)"|(\S*))|"([^"]*)"|(\S+)"#)
+            .unwrap()
     });
-    let mut words = Vec::new();
-    let mut parts = Vec::new();
+    let mut out = Vec::new();
     for term in TERMS.captures_iter(text) {
         if let Some(field) = term.get(1) {
             let value = term
@@ -39,23 +45,30 @@ fn imap_search(text: &str) -> String {
                 .or_else(|| term.get(3))
                 .map_or("", |v| v.as_str())
                 .replace('*', "");
-            if value.is_empty() {
-                words.push(term[0].to_owned());
+            // An operator without a value is only a word
+            out.push(if value.is_empty() {
+                Typed::Word(term[0].trim().to_owned())
             } else {
-                parts.push(format!(
-                    "{} {}",
-                    field.as_str().to_uppercase(),
-                    quoted(&value)
-                ));
+                Typed::Field(field.as_str().to_uppercase(), value)
+            });
+        } else if let Some(word) = term.get(4).or_else(|| term.get(5)) {
+            // A quote never closed is not part of the word
+            let word = word.as_str().trim_matches('"').trim();
+            if !word.is_empty() {
+                out.push(Typed::Word(word.to_owned()));
             }
-        } else if let Some(word) = term.get(4) {
-            words.push(word.as_str().into());
         }
     }
-    let plain = words.join(" ");
-    if !plain.trim().is_empty() {
-        parts.push(format!("TEXT {}", quoted(plain.trim())));
-    }
+    out
+}
+fn imap_search(text: &str) -> String {
+    let mut parts: Vec<_> = typed_terms(text)
+        .into_iter()
+        .map(|term| match term {
+            Typed::Field(field, value) => format!("{field} {}", quoted(&value)),
+            Typed::Word(word) => format!("TEXT {}", quoted(&word)),
+        })
+        .collect();
     if parts.is_empty() {
         parts.push(format!("TEXT {}", quoted(text)));
     }
@@ -64,30 +77,23 @@ fn imap_search(text: &str) -> String {
 /// Quick IMAP search: every plain word must be in the subject, the sender or a recipient (headers only, so a server
 /// that decrypts every body to search, like Proton Bridge, answers at once). Operators (from:, to:, subject:) stay.
 pub fn imap_header_search(text: &str) -> String {
-    static TERMS: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"(?i)(from|to|subject):\s*(?:"([^"]*)"|(\S*))|"([^"]*)"|(\S+)"#)
-            .unwrap()
-    });
-    let mut parts = Vec::new();
-    for term in TERMS.captures_iter(text) {
-        if let Some(field) = term.get(1) {
-            let value = term
-                .get(2)
-                .or_else(|| term.get(3))
-                .map_or("", |v| v.as_str())
-                .replace('*', "");
-            if !value.is_empty() {
-                parts.push(format!(
-                    "{} {}",
-                    field.as_str().to_uppercase(),
-                    quoted(&value)
-                ));
+    let parts: Vec<_> = typed_terms(text)
+        .into_iter()
+        .filter_map(|term| match term {
+            Typed::Field(field, value) => Some(format!("{field} {}", quoted(&value))),
+            Typed::Word(word) => {
+                let word = word.replace('*', "");
+                // "from:" being typed asks for nothing yet
+                let operator = ["from:", "to:", "subject:"]
+                    .iter()
+                    .any(|o| word.eq_ignore_ascii_case(o));
+                (!word.is_empty() && !operator).then(|| {
+                    let w = quoted(&word);
+                    format!("OR SUBJECT {w} OR FROM {w} TO {w}")
+                })
             }
-        } else if let Some(word) = term.get(4).or_else(|| term.get(5)) {
-            let w = quoted(&word.as_str().replace('*', ""));
-            parts.push(format!("OR SUBJECT {w} OR FROM {w} TO {w}"));
-        }
-    }
+        })
+        .collect();
     if parts.is_empty() {
         return String::new();
     }
@@ -223,15 +229,20 @@ mod tests {
                 "to:*@example.com invoice",
                 "search:TO \"@example.com\" TEXT \"invoice\"",
             ),
-            ("plain words", "search:TEXT \"plain words\""),
+            ("plain words", "search:TEXT \"plain\" TEXT \"words\""),
+            ("\"plain words\"", "search:TEXT \"plain words\""),
+            ("\"never closed", "search:TEXT \"never\" TEXT \"closed\""),
             (
                 "from:\"Jane Doe\" report",
                 "search:FROM \"Jane Doe\" TEXT \"report\"",
             ),
             ("from:", "search:TEXT \"from:\""),
             ("from:*", "search:TEXT \"from:*\""),
-            ("from:*** invoice", "search:TEXT \"from:*** invoice\""),
-            ("say \"hi\"", "search:TEXT \"say \\\"hi\\\"\""),
+            (
+                "from:*** invoice",
+                "search:TEXT \"from:***\" TEXT \"invoice\"",
+            ),
+            ("say \"hi\"", "search:TEXT \"say\" TEXT \"hi\""),
         ] {
             assert_eq!(
                 resolve(&json!({"provider":"imap","search":search,"mailbox":"trash"})).unwrap()["value"],
@@ -247,6 +258,24 @@ mod tests {
             ("hey", "to", "ada@example.com", "search:ada@example.com"),
         ] {
             assert_eq!(resolve(&json!({"provider":provider,"operation":"addressQuery","field":direction,"value":value})).unwrap()["value"], expected);
+        }
+    }
+
+    #[test]
+    fn a_header_search_wants_every_word_in_the_headers() {
+        for (search, expected) in [
+            (
+                "job offer",
+                r#"search:OR SUBJECT "job" OR FROM "job" TO "job" OR SUBJECT "offer" OR FROM "offer" TO "offer""#,
+            ),
+            (
+                r#""job offer" from:ada"#,
+                r#"search:OR SUBJECT "job offer" OR FROM "job offer" TO "job offer" FROM "ada""#,
+            ),
+            ("from:", ""),
+            ("*", ""),
+        ] {
+            assert_eq!(imap_header_search(search), expected, "{search}");
         }
     }
 

@@ -468,3 +468,28 @@ async fn trashing_from_all_mail_copies_when_the_server_refuses_the_move() {
     assert_eq!(result["succeededIds"], json!(["7:All Mail", "9:All Mail"]));
     assert_eq!(result["failedIds"], json!([]));
 }
+
+#[test]
+fn a_message_over_sixteen_mib_is_accepted_up_to_the_imap_ceiling() {
+    let max = crate::message::MAX_IMAP_MESSAGE;
+    let encoded = |size: usize| json!({"raw":URL_SAFE_NO_PAD.encode(vec![b'x'; size])});
+    assert_eq!(raw(&encoded(max)).unwrap().len(), max);
+    assert_eq!(raw(&encoded(max + 1)), Err("invalid_params"));
+}
+#[tokio::test(start_paused = true)]
+async fn a_slow_answer_to_a_large_append_outlasts_the_command_budget() {
+    let (client, server) = tokio::io::duplex(1024);
+    let mut client: Wire = BufReader::new(Box::new(client));
+    let peer = tokio::spawn(async move {
+        let mut w: Wire = BufReader::new(Box::new(server));
+        line(&mut w).await.unwrap();
+        write(&mut w, b"+ send data\r\n").await.unwrap();
+        line(&mut w).await.unwrap();
+        tokio::time::sleep(COMMAND_BUDGET * 2).await;
+        write(&mut w, b"O1 OK appended\r\n").await.unwrap();
+    });
+    append(&mut client, "Sent", b"body", "\\Seen")
+        .await
+        .unwrap();
+    peer.await.unwrap();
+}

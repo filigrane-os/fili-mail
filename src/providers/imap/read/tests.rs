@@ -312,6 +312,92 @@ async fn native_metadata_fetch_and_mime_parse_stay_in_backend() {
     );
     peer.await.unwrap();
 }
+#[test]
+fn an_account_search_reads_real_folders_first_and_leaves_repeats_out() {
+    let listed = |rows: &str| searched_folders(&parse_folders(rows.as_bytes()).unwrap());
+    // Proton Bridge: archived mail has its folder, "All Mail" would only repeat (and hold the trash)
+    assert_eq!(
+        listed(
+            "* LIST () \"/\" \"Labels/Work\"\r\n* LIST (\\All) \"/\" \"All Mail\"\r\n* LIST (\\Noselect) \"/\" Labels\r\n* LIST (\\Flagged) \"/\" Starred\r\n* LIST (\\Trash) \"/\" Trash\r\n* LIST (\\Junk) \"/\" Spam\r\n* LIST () \"/\" \"Folders/Jobs\"\r\n* LIST (\\Archive) \"/\" Archive\r\n* LIST () \"/\" INBOX\r\n"
+        ),
+        ["INBOX", "Archive", "Folders/Jobs", "Labels/Work"]
+    );
+    // Without an archive folder, archived mail is only in "All Mail"
+    assert_eq!(
+        listed(
+            "* LIST (\\All) \"/\" \"All Mail\"\r\n* LIST () \"/\" INBOX\r\n* LIST () \"/\" Work\r\n"
+        ),
+        ["INBOX", "Work", "All Mail"]
+    );
+}
+#[test]
+fn a_message_filed_in_two_folders_is_found_once() {
+    let scan = |rows: &[(u32, i64, u64)]| Scan {
+        found: rows.iter().map(|r| r.0).collect(),
+        dates: rows.iter().map(|r| (r.0, r.1)).collect(),
+        keys: rows.iter().map(|r| (r.0, r.2)).collect(),
+    };
+    let scans = [
+        // UIDs 1 and 2 look alike but are two messages of one folder
+        (0, scan(&[(1, 100, 9), (2, 100, 9), (3, 300, 8)])),
+        // 7 is the message 3 under a label; 8 looks like it at another date
+        (3, scan(&[(7, 300, 8), (8, 200, 8)])),
+    ];
+    assert_eq!(
+        newest_first(&scans),
+        [(300, 0, 3), (200, 3, 8), (100, 0, 2), (100, 0, 1)]
+    );
+}
+#[tokio::test]
+async fn a_header_search_of_the_account_goes_through_every_folder() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let words = r#"SUBJECT "invoice""#;
+    let peer = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut w: Wire = BufReader::new(Box::new(stream));
+        write(&mut w, b"* OK ready\r\n").await.unwrap();
+        let mut folder = String::new();
+        while let Ok(request) = line(&mut w).await {
+            let request = String::from_utf8(request).unwrap();
+            if request.is_empty() {
+                break;
+            }
+            let day = if folder == "INBOX" { 10 } else { 20 };
+            let answer = if request.starts_with("O1 CAPABILITY") {
+                "* CAPABILITY IMAP4rev1\r\nO1 OK\r\n".to_owned()
+            } else if request.starts_with("O1 LIST") {
+                "* LIST () \"/\" INBOX\r\n* LIST () \"/\" Gone\r\n* LIST () \"/\" Work\r\n* LIST (\\Trash) \"/\" Trash\r\nO1 OK\r\n".to_owned()
+            } else if let Some(name) = request.strip_prefix("O1 SELECT ") {
+                name.trim().trim_matches('"').clone_into(&mut folder);
+                assert_ne!(folder, "Trash");
+                if folder == "Gone" {
+                    "O1 NO no such folder\r\n".to_owned()
+                } else {
+                    "O1 OK selected\r\n".to_owned()
+                }
+            } else if request.contains("INTERNALDATE") {
+                format!(
+                    "* 1 FETCH (UID 5 INTERNALDATE \"{day}-Sep-2026 12:00:00 +0000\")\r\nO1 OK\r\n"
+                )
+            } else if request.starts_with("O1 UID FETCH") {
+                "* 1 FETCH (UID 5)\r\nO1 OK\r\n".to_owned()
+            } else if request.starts_with("O1 UID SEARCH") {
+                assert!(request.contains(words), "{request}");
+                "* SEARCH 5\r\nO1 OK\r\n".to_owned()
+            } else {
+                "O1 OK\r\n".to_owned()
+            };
+            write(&mut w, answer.as_bytes()).await.unwrap();
+        }
+    });
+    let mut p = params(port);
+    p["query"] = json!(format!("headers:{words}"));
+    let result = super::super::call("imap.list", &p).await.unwrap();
+    assert_eq!(result["page"]["ids"], json!(["5:Work", "5:INBOX"]));
+    assert_eq!(result["page"]["estimate"], 2);
+    peer.abort();
+}
 #[tokio::test]
 async fn original_query_controls_are_rejected_before_connecting() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -451,4 +537,37 @@ fn select_state_reads_validity_next_and_exists() {
         super::select_state(b"* OK [UIDVALIDITY 1] ok\r\n* OK [UIDNEXT 4] ok\r\n"),
         None
     );
+}
+#[test]
+fn a_kept_message_counts_only_while_its_folder_keeps_its_uidvalidity() {
+    let kept = json!({"uidValidity": 7});
+    assert!(same_folder(&kept, Some(7)));
+    // The bridge was set up again: the UID is another message
+    assert!(!same_folder(&kept, Some(8)));
+    // Never listed, or kept by a version that did not write the number down
+    assert!(!same_folder(&kept, None));
+    assert!(!same_folder(&json!({}), Some(7)));
+    assert!(!same_folder(&json!({}), None));
+}
+
+#[test]
+fn a_message_over_sixteen_mib_can_be_read_back() {
+    let raw = [
+        b"Subject: large\r\n\r\n".as_slice(),
+        &b"0123456789\r\n".repeat(17 * 1024 * 1024 / 12),
+    ]
+    .concat();
+    let data = [
+        format!(
+            "* 1 FETCH (UID 42 RFC822.SIZE {0} BODY[] {{{0}}}\r\n",
+            raw.len()
+        )
+        .as_bytes(),
+        &raw,
+        b")\r\nO1 OK done\r\n",
+    ]
+    .concat();
+    let boxes = parse_folders(b"* LIST (\\Inbox) \"/\" INBOX\r\n").unwrap();
+    let parsed = parse_messages(&data, "INBOX", true, &boxes).unwrap();
+    assert_eq!(parsed[0]["id"], "42:INBOX");
 }

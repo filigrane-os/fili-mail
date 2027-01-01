@@ -136,7 +136,7 @@ fn token() -> Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn has_role(folder: &Folder, boxes: &Mailboxes, role: &str) -> bool {
+pub(super) fn has_role(folder: &Folder, boxes: &Mailboxes, role: &str) -> bool {
     folder
         .flags
         .iter()
@@ -145,6 +145,22 @@ fn has_role(folder: &Folder, boxes: &Mailboxes, role: &str) -> bool {
             .special
             .get(role)
             .is_some_and(|name| name == &folder.name)
+}
+
+/// Spam and the trash: a search of the account does not show what they hold.
+pub(super) fn is_excluded(folder: &Folder, boxes: &Mailboxes) -> bool {
+    has_role(folder, boxes, "\\trash")
+        || has_role(folder, boxes, "\\junk")
+        || [
+            "trash",
+            "deleted items",
+            "deleted messages",
+            "junk",
+            "junk email",
+            "spam",
+        ]
+        .iter()
+        .any(|name| folder.name.eq_ignore_ascii_case(name))
 }
 
 fn plan(boxes: &Mailboxes, p: &Value, criteria: String) -> Result<Snapshot> {
@@ -169,18 +185,7 @@ fn plan(boxes: &Mailboxes, p: &Value, criteria: String) -> Result<Snapshot> {
         if has_role(folder, boxes, "\\noselect") || has_role(folder, boxes, "\\flagged") {
             continue;
         }
-        let excluded = has_role(folder, boxes, "\\trash")
-            || has_role(folder, boxes, "\\junk")
-            || [
-                "trash",
-                "deleted items",
-                "deleted messages",
-                "junk",
-                "junk email",
-                "spam",
-            ]
-            .iter()
-            .any(|name| folder.name.eq_ignore_ascii_case(name));
+        let excluded = is_excluded(folder, boxes);
         // Excluded folders are read only to subtract their membership from All.
         if excluded && !aggregate {
             continue;
