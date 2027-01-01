@@ -72,6 +72,8 @@
  "Spam": "Indésirable",
  "Star": "Suivre",
  "Starred": "Suivis",
+ "The attachments are too large: 20 MB at most.": "Les pièces jointes sont trop volumineuses: 20 Mo au maximum.",
+ "The message is too large to be sent: remove an attachment or share it as a link.": "Le message est trop volumineux pour être envoyé: retirez une pièce jointe ou partagez-la par un lien.",
  "The keyring is not available.": "Le trousseau n'est pas disponible.",
  "The password is not in the keyring.": "Le mot de passe n'est pas dans le trousseau.",
  "The server closed the connection.": "Le serveur a fermé la connexion.",

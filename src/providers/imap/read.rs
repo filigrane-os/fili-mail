@@ -777,7 +777,7 @@ fn parse_messages(data: &[u8], folder: &str, full: bool, boxes: &Mailboxes) -> R
         }
         let Some(uid) = uid else { continue };
         let Some(raw) = raw else { continue };
-        let payload = crate::message::parse(raw)?;
+        let payload = crate::message::parse_up_to(raw, crate::message::MAX_IMAP_MESSAGE)?;
         result.push(json!({"id":format!("{uid}:{folder}"),"threadId":format!("{uid}:{folder}"),"labelIds":flags_labels(&flags,folder,boxes),"internalDate":date,"sizeEstimate":size,"snippet":if full{snippet(&payload)}else{String::new()},"payload":payload}));
     }
     Ok(result)
