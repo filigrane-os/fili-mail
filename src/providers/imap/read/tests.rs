@@ -549,3 +549,25 @@ fn a_kept_message_counts_only_while_its_folder_keeps_its_uidvalidity() {
     assert!(!same_folder(&json!({}), Some(7)));
     assert!(!same_folder(&json!({}), None));
 }
+
+#[test]
+fn a_message_over_sixteen_mib_can_be_read_back() {
+    let raw = [
+        b"Subject: large\r\n\r\n".as_slice(),
+        &b"0123456789\r\n".repeat(17 * 1024 * 1024 / 12),
+    ]
+    .concat();
+    let data = [
+        format!(
+            "* 1 FETCH (UID 42 RFC822.SIZE {0} BODY[] {{{0}}}\r\n",
+            raw.len()
+        )
+        .as_bytes(),
+        &raw,
+        b")\r\nO1 OK done\r\n",
+    ]
+    .concat();
+    let boxes = parse_folders(b"* LIST (\\Inbox) \"/\" INBOX\r\n").unwrap();
+    let parsed = parse_messages(&data, "INBOX", true, &boxes).unwrap();
+    assert_eq!(parsed[0]["id"], "42:INBOX");
+}

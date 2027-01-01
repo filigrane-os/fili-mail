@@ -299,7 +299,7 @@ pub(super) fn load_dates(
     account: &str,
     folder: &str,
     validity: u64,
-) -> Option<((u64, u64, u64), BTreeMap<u32, i64>)> {
+) -> Option<(FolderState, BTreeMap<u32, i64>)> {
     let (next, messages, packed): (i64, i64, Vec<u8>) = open()
         .ok()?
         .query_row(
@@ -328,7 +328,7 @@ pub(super) fn known_validity(account: &str, folder: &str) -> Option<u64> {
 pub(super) fn store_dates(
     account: &str,
     folder: &str,
-    state: (u64, u64, u64),
+    state: FolderState,
     dates: &BTreeMap<u32, i64>,
 ) -> Result<()> {
     open()?

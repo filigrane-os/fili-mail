@@ -490,15 +490,17 @@ fn page(
 /// arrival date of each UID. A date never changes, and the same triple means the same set of UIDs (mail only arrives
 /// with a higher UIDNEXT and leaves by lowering EXISTS), so a list can skip reading 17 000 dates again.
 struct FolderDates {
-    state: (u64, u64, u64),
+    state: FolderState,
     dates: BTreeMap<u32, i64>,
 }
+/// What SELECT says of a folder: (UIDVALIDITY, UIDNEXT, EXISTS).
+type FolderState = (u64, u64, u64);
 static FOLDER_DATES: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, FolderDates>>,
 > = std::sync::LazyLock::new(Default::default);
 
 /// (UIDVALIDITY, UIDNEXT, EXISTS) from a SELECT answer; None when the server leaves one out (then nothing is reused).
-fn select_state(data: &[u8]) -> Option<(u64, u64, u64)> {
+fn select_state(data: &[u8]) -> Option<FolderState> {
     let text = String::from_utf8_lossy(data);
     let after = |marker: &str| -> Option<u64> {
         let rest = &text[text.find(marker)? + marker.len()..];
@@ -973,23 +975,14 @@ fn parse_messages(data: &[u8], folder: &str, full: bool, boxes: &Mailboxes) -> R
         }
         let Some(uid) = uid else { continue };
         let Some(raw) = raw else { continue };
-        let payload = crate::message::parse(raw)?;
+        let payload = crate::message::parse_up_to(raw, crate::message::MAX_IMAP_MESSAGE)?;
         result.push(json!({"id":format!("{uid}:{folder}"),"threadId":format!("{uid}:{folder}"),"labelIds":flags_labels(&flags,folder,boxes),"internalDate":date,"sizeEstimate":size,"snippet":if full{snippet(&payload)}else{String::new()},"payload":payload}));
     }
     Ok(result)
 }
-async fn messages(p: &Value) -> Result<Value> {
-    use futures_util::StreamExt;
-    let ids = p["ids"].as_array().ok_or("invalid_params")?;
-    if ids.len() > 500 {
-        return Err("invalid_params");
-    }
-    let ids = ids
-        .iter()
-        .map(|id| id.as_str().ok_or("invalid_params"))
-        .collect::<Result<Vec<_>>>()?;
-    let original_ids = ids.clone();
-    let offset = if let Some(token) = p["continuation"].as_str() {
+/// Where the page asked for starts: 0, or what the continuation of the same request says.
+fn page_offset(p: &Value, len: usize) -> Result<usize> {
+    if let Some(token) = p["continuation"].as_str() {
         if token.len() > 65536 {
             return Err("invalid_params");
         }
@@ -1008,11 +1001,24 @@ async fn messages(p: &Value) -> Result<Value> {
         cursor["offset"]
             .as_u64()
             .and_then(|n| usize::try_from(n).ok())
-            .filter(|n| *n <= ids.len())
-            .ok_or("invalid_params")?
+            .filter(|n| *n <= len)
+            .ok_or("invalid_params")
     } else {
-        0
-    };
+        Ok(0)
+    }
+}
+async fn messages(p: &Value) -> Result<Value> {
+    use futures_util::StreamExt;
+    let ids = p["ids"].as_array().ok_or("invalid_params")?;
+    if ids.len() > 500 {
+        return Err("invalid_params");
+    }
+    let ids = ids
+        .iter()
+        .map(|id| id.as_str().ok_or("invalid_params"))
+        .collect::<Result<Vec<_>>>()?;
+    let original_ids = ids.clone();
+    let offset = page_offset(p, ids.len())?;
     let end = if p["progressive"] == true {
         (offset + 10).min(ids.len())
     } else {

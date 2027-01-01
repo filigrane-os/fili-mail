@@ -13,6 +13,9 @@ pub mod rich;
 pub mod signature;
 
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
+/// A whole message over IMAP and SMTP: the 20 MiB of attachments a message may carry, once in base64, and its text.
+/// Under the 32 MiB an IMAP reply may weigh, so what is sent can be read back.
+pub const MAX_IMAP_MESSAGE: usize = 30 * 1024 * 1024;
 
 #[cfg(test)]
 mod tests;
