@@ -71,6 +71,11 @@ Window {
         () => { c.open({ to: "a@example.org", subject: "old", html: "<p>Old <b>draft</b></p>", body: "Old draft" }, true) },
         () => { const o = c.outgoing(); check("a draft in HTML stays so", !c.blocks && /Old/.test(o.html) && !o.inline, o) },
         () => { c.open({ to: "a@example.org", subject: "x" }, true) },
+        () => { type("/code"); },
+        () => { key(Qt.Key_Return) },
+        () => { type("a <b>") },
+        () => { const o = c.outgoing(); check("/code starts an empty block of code", ed.text().trim() === "```\na <b>\n```" && !/qrichtext/.test(o.body + o.html), [ed.text(), o]) },
+        () => { c.open({ to: "a@example.org", subject: "x" }, true) },
         () => { type("bye"); key(Qt.Key_Return, Qt.ControlModifier) },
         () => { check("Ctrl+Enter sends", win.sent && win.sent.body.trim() === "bye", win.sent) }
     ]
