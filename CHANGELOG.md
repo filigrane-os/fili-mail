@@ -6,6 +6,11 @@
 - Ctrl+W closes the active pane when there are several, else the window.
 - "Automatic" preview follows the width of the pane: beside the list when there is room, under it otherwise.
 
+## 1.24.1
+
+- Menus: one taller than the window scrolls, a submenu without room beside its menu takes its place with a row to go back,
+  and the arrow keys skip separators and unavailable entries in submenus too (fili-ui kit v0.46.0).
+
 ## 1.24.0
 
 - A search on an IMAP account (Proton Bridge included) answers at once: the subjects, senders and recipients of every folder come from the local index, in every view. A message kept under several labels is shown once.
