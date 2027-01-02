@@ -1,12 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.24.1
 
-- Messages are written with the block editor of Carnet: "/" opens the list of blocks (headings, lists, quotes, tables, columns...), Markdown works as it is typed, and a selection shows its formatting bar. It replaces the former bar; underlining and the alignment buttons are gone, the alignment of a block is in its menu.
-- Pictures in the text: pasted, or chosen from "/". A HEY account sends them as attached files.
-- A forwarded message is shown under the text and sent as it was received, its layout included.
-- "Text" still sends plain text only. Going back to "HTML" finds the formatting again when the text was not changed.
-- A draft already written in HTML with an earlier version opens in the former editor.
+- Menus: one taller than the window scrolls, a submenu without room beside its menu takes its place with a row to go back,
+  and the arrow keys skip separators and unavailable entries in submenus too (fili-ui kit v0.46.0).
 
 ## 1.24.0
 
