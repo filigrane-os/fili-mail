@@ -76,6 +76,12 @@ Window {
         () => { type("a <b>") },
         () => { const o = c.outgoing(); check("/code starts an empty block of code", ed.text().trim() === "```\na <b>\n```" && !/qrichtext/.test(o.body + o.html), [ed.text(), o]) },
         () => { c.open({ to: "a@example.org", subject: "x" }, true) },
+        () => { const r = ed.view.itemAtIndex(0), plus = find(r, i => i.text === "+" && i.visible), x = plus ? plus.mapToItem(ed, 0, 0).x : -1;
+                check("the + has its room left of the text", plus && x >= 0 && r.handleItem.mapToItem(ed, r.handleItem.width, 0).x <= ed.columnX, x);
+                if (plus) { const p = plus.mapToItem(win.contentItem, plus.width / 2, plus.height / 2); keys.mouseMove(win.contentItem, p.x, p.y, 0, 0, 0); keys.mousePress(win.contentItem, p.x, p.y, Qt.LeftButton, 0, 0); keys.mouseRelease(win.contentItem, p.x, p.y, Qt.LeftButton, 0, 0) } },
+        () => {},
+        () => { check("the + opens the list of blocks", ed.slashMenu.visible && ed.model.count === 2, [ed.slashMenu.visible, ed.model.count]); },
+        () => { c.open({ to: "a@example.org", subject: "x" }, true) },
         () => { type("bye"); key(Qt.Key_Return, Qt.ControlModifier) },
         () => { check("Ctrl+Enter sends", win.sent && win.sent.body.trim() === "bye", win.sent) }
     ]
