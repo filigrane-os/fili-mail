@@ -41,6 +41,7 @@ test:
 	$(CARGO) check --locked --no-default-features --features agent
 	$(CARGO) test --locked --no-default-features --features integration-test-credentials
 	python3 -I scripts/check-kit-qml.py
+	python3 -I scripts/check-pane-names.py
 	python3 -I scripts/check-compose-keys.py
 	python3 -I scripts/check-compose-drop.py
 	python3 -I scripts/check-send-now.py

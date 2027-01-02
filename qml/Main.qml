@@ -75,6 +75,58 @@ ApplicationWindow {
     // In the Trash, moving to the trash is pointless: its button becomes "Empty Trash" (where the account can)
     readonly property bool inTrash: mailbox === "trash"
     readonly property bool canEmptyTrash: inTrash && !unified && providerIsImap(account)
+    // The panes: readers that share the room beside (or under) the one list. What is open (selectedId, reader) and every
+    // command on it are the active pane's, where a message chosen in the list opens
+    readonly property var readerPanes: split.leaves
+    readonly property MailPane activePane: split.active !== null ? split.active : firstPane
+    readonly property Reader reader: activePane.reader
+    // The list marks the message of the active pane (when it is there)
+    onActivePaneChanged: selectedId = rowIdOf(activePane.ref)
+    function activatePane(p) { split.setActive(p); }
+    // A new pane right of p or below it. It waits for a message: the keyboard goes to the list
+    function splitPane(p, dir) {
+        if (!mainView) return;
+        split.setActive(p);
+        // The first pane belongs to the window: closed, it is kept aside and comes back here
+        split.insert(readerPanes.indexOf(firstPane) < 0 ? firstPane : split.create(paneComponent, { win: win }), dir);
+        pane = 1;
+        messageList.focusList();
+    }
+    function closePane(p) {
+        if (readerPanes.length < 2) return false;
+        if (p === firstPane) {
+            split.take(p);
+            p.visible = false;
+            p.clear();
+        } else split.remove(p);
+        split.focusActive();
+        return true;
+    }
+    // Ctrl+W: the active pane while there are several, else the window
+    function closeActive() { if (composing || !closePane(activePane)) quit(); }
+    // The open message leaves the active pane (another mailbox, a search...); the other panes keep theirs
+    function clearOpen() { selectedId = ""; activePane.clear(); }
+    // The panes showing a message ({acct, id})
+    function panesWith(ref) { return readerPanes.filter(p => p.ref !== null && p.ref.acct === ref.acct && p.ref.id === ref.id); }
+    // A pane moved with the mouse: onto the side of another one, or its middle to exchange the two
+    property var paneDrag: null
+    property var dropAt: null
+    property point dragPoint: Qt.point(0, 0)
+    function paneDragMoved(p, x, y) {
+        paneDrag = p;
+        dragPoint = Qt.point(x, y);
+        const q = split.mapFromItem(null, x, y), at = split.paneAt(q.x, q.y, true);
+        dropAt = at && at.view !== p ? { kind: "pane", view: at.view, side: at.side } : null;
+    }
+    function paneDragCanceled() { paneDrag = null; dropAt = null; }
+    function paneDragEnded(p) {
+        const d = dropAt;
+        paneDragCanceled();
+        if (d === null) split.focusActive();
+        else if (d.side === "middle") split.swapViews(p, d.view);
+        else if (split.take(p)) split.graft({ view: p }, d.view, d.side);
+    }
+
     // Where the reader sits: "side" (beside the list), "bottom" (under it) or "auto": beside as soon as the window is wide
     // enough for a message to read well next to the list (list 340 + reader 520, the sidebar included), under it below that.
     readonly property int sideMinWidth: sidebar.width + FiliTheme.borderWidth + 340 + FiliTheme.borderWidth + 520
@@ -93,6 +145,8 @@ ApplicationWindow {
         return i < 0 ? { acct: account, id: id } : { acct: id.slice(0, i), id: id.slice(i + 1) };
     }
     readonly property var selectedRef: splitId(selectedId)
+    // The id the list gives to a message ({acct, id}); one of another account says so
+    function rowIdOf(ref) { return ref === null ? "" : unified || ref.acct !== account ? ref.acct + sep + ref.id : ref.id; }
     property int unifiedPending: 0
     // What an account lists for the current mailbox and tab: {box, query}, or null when the account has nothing for that tab
     // (a category its folders are not mapped to). "folder:NAME" (IMAP) goes through as is.
@@ -369,7 +423,7 @@ ApplicationWindow {
         return bookName(m.from.email || "") || shown || m.from.email || "";
     }
     function actSender(operation, acct, email) {
-        if (!email || acct === "" || bulkText !== "" || (operation === "trash" && inTrash)) return;
+        if (!email || acct === "" || bulkText !== "" ) return;
         bulkSender = email;
         bulkText = Facteur.tr("Looking for the messages of %1…").replace("%1", email);
         Facteur.actSender(acct, operation, email);
@@ -383,7 +437,7 @@ ApplicationWindow {
         contextData = { ids: [], id: selectedId, email: f.email, acct: selectedRef.acct };
         openMenuAt(popup, x, y, [
             { id: "filter-sender", label: Facteur.tr("Show all messages from this sender") },
-            { id: "trash-sender", label: Facteur.tr("Move all from this sender to trash"), danger: true },
+            ...(activePane.inTrash ? [] : [{ id: "trash-sender", label: Facteur.tr("Move all from this sender to trash"), danger: true }]),
             { id: "archive-sender", label: Facteur.tr("Archive all from this sender") },
             { id: "spam-sender", label: Facteur.tr("Mark all from this sender as spam") },
             { id: "new-filter", label: Facteur.tr("Filter Messages From This Sender…") }
@@ -398,7 +452,6 @@ ApplicationWindow {
         query = q;
     }
     // Right click on a message of the list: the ticked messages when it is one of them, else this one alone
-    property string pendingCompose: ""
     function openMessageMenu(index, x, y) {
         const row = messages.get(index);
         if (!row || row.id.startsWith("draft:")) return;
@@ -443,7 +496,7 @@ ApplicationWindow {
                     if (id === "copy-message-link" || id === "add-to-note") useMessageLink(id);
                     else startCompose(id);
                 }
-                else { pendingCompose = id; choose(contextData.id); }
+                else { activePane.pendingCompose = id; choose(contextData.id); }
             } else doActMany(id, contextData.ids);
         } else if (contextKind === "box") {
             if (id === "empty-trash") askEmptyTrash(contextData.account);
@@ -1314,7 +1367,7 @@ ApplicationWindow {
     }
     function doActMany(operation, ids) {
         // A message of the Trash is already there
-        if (operation === "trash" && inTrash) return;
+        if (operation === "trash") ids = ids.filter(id => rowOf(id) >= 0 ? !inTrash : !panesWith(splitId(id)).some(p => p.inTrash));
         // Drafts kept on this computer: only removing makes sense
         const local = ids.filter(id => id.startsWith("draft:"));
         if (local.length > 0) {
@@ -1342,14 +1395,18 @@ ApplicationWindow {
                 const i = rowOf(id);
                 if (i >= 0 && i < first) first = i;
             }
+            const listed = rowOf(selectedId) >= 0;
             const leaving = selectedId !== "" && ids.includes(selectedId);
             for (const id of ids) {
                 const i = rowOf(id);
                 if (i >= 0) messages.remove(i);
             }
+            for (const id of ids)
+                for (const p of panesWith(splitId(id))) if (p !== activePane) p.clear();
             if (leaving) {
                 const at = Math.min(first, messages.count - 1);
-                if (at >= 0) choose(messages.get(at).id, true); else { selectedId = ""; reader.summary = null; }
+                // (a message of another mailbox, kept open in its pane, has no next one here)
+                if (listed && at >= 0) choose(messages.get(at).id, true); else clearOpen();
             }
         } else {
             for (const id of ids) {
@@ -1357,12 +1414,15 @@ ApplicationWindow {
                 if (i < 0) continue;
                 if (operation === "read" || operation === "unread") {
                     messages.setProperty(i, "unread", operation === "unread");
-                    if (id === selectedId) reader.unread = operation === "unread";
                 } else if (operation === "star" || operation === "unstar") {
                     messages.setProperty(i, "starred", operation === "star");
-                    if (id === selectedId) reader.starred = operation === "star";
                 }
             }
+            for (const id of ids)
+                for (const p of panesWith(splitId(id))) {
+                    if (operation === "read" || operation === "unread") p.reader.unread = operation === "unread";
+                    else if (operation === "star" || operation === "unstar") p.reader.starred = operation === "star";
+                }
         }
         notice = "";
         recount();
@@ -1385,7 +1445,11 @@ ApplicationWindow {
         if (id.startsWith("draft:"))
             return;
         selectedId = id;
-        const row = rowOf(id);
+        const row = rowOf(id), p = activePane;
+        p.ref = splitId(id);
+        p.subject = row >= 0 ? messages.get(row).subject : "";
+        p.inTrash = inTrash;
+        p.canEmptyTrash = canEmptyTrash;
         reader.unread = row >= 0 ? messages.get(row).unread : false;
         reader.starred = row >= 0 ? messages.get(row).starred : false;
         // Opening a message reads it
@@ -1395,6 +1459,32 @@ ApplicationWindow {
         reader.error = "";
         reader.loadingNext = true;
         Facteur.openMessage(splitId(id).acct, splitId(id).id);
+    }
+
+    // The message a pane asked for has come
+    function showMessage(p, json) {
+        const r = JSON.parse(json), reader = p.reader, kind = p.pendingCompose;
+        reader.loadingNext = reader.loadingImages = false;
+        p.pendingCompose = "";
+        if (r.error) {
+            reader.summary = null;
+            reader.error = errorText(r.error);
+            return;
+        }
+        reader.summary = r.message.summary;
+        reader.body = r.message.nativeContent.body.text;
+        p.subject = r.message.summary.subject || Facteur.tr("(no subject)");
+        if (kind !== "") Qt.callLater(() => {
+            activatePane(p);
+            if (kind === "copy-message-link" || kind === "add-to-note") useMessageLink(kind); else startCompose(kind);
+        });
+        reader.rich = r.message.rich || "";
+        reader.html = r.message.html || "";
+        reader.remoteImages = r.message.remoteImages || 0;
+        reader.unsubscribeUrl = (r.message.unsubscribe && r.message.unsubscribe.urls && r.message.unsubscribe.urls[0]) || "";
+        reader.attachments = r.message.nativeContent.attachments || [];
+        reader.meeting = r.message.event || null;
+        if (p === activePane) Qt.callLater(readAround);
     }
 
     Connections {
@@ -1481,6 +1571,13 @@ ApplicationWindow {
             if (name === "about") aboutCard.show();
             else if (name === "empty-trash") win.askEmptyTrash(win.account);
             else if (name === "shortcuts") shortcutsCard.show();
+            else if (name === "split-right" || name === "split-down") { if (!win.composing) win.splitPane(win.activePane, name.slice(6)) }
+            else if (name === "close-pane") win.closePane(win.activePane);
+            else if (name === "zoom-pane") split.toggleZoom();
+            else if (name === "pane-left") split.focusTowards("left");
+            else if (name === "pane-right") split.focusTowards("right");
+            else if (name === "pane-up") split.focusTowards("up");
+            else if (name === "pane-down") split.focusTowards("down");
             else if (name === "filters") { if (win.mainView) filtersDialog.show() }
             else if (name === "close") win.quit();
             else if (name === "window-actions") { if (win.mainView) windowPanel.visible ? windowPanel.close() : windowPanel.open() }
@@ -1549,32 +1646,8 @@ ApplicationWindow {
             const r = JSON.parse(json);
             if (r.error) win.notice = Facteur.tr("Too late: the message has already left.");
         }
-        function onOpened(id, json) {
-            if (id !== win.selectedRef.id)
-                return;
-            const r = JSON.parse(json);
-            reader.loadingNext = false;
-            if (r.error) {
-                win.pendingCompose = "";
-                reader.summary = null;
-                reader.error = win.errorText(r.error);
-                return;
-            }
-            reader.summary = r.message.summary;
-            reader.body = r.message.nativeContent.body.text;
-            if (win.pendingCompose !== "") {
-                const kind = win.pendingCompose;
-                win.pendingCompose = "";
-                Qt.callLater(() => kind === "copy-message-link" || kind === "add-to-note" ? win.useMessageLink(kind) : win.startCompose(kind));
-            }
-            reader.rich = r.message.rich || "";
-            reader.html = r.message.html || "";
-            reader.remoteImages = r.message.remoteImages || 0;
-            reader.unsubscribeUrl = (r.message.unsubscribe && r.message.unsubscribe.urls && r.message.unsubscribe.urls[0]) || "";
-            reader.attachments = r.message.nativeContent.attachments || [];
-            reader.meeting = r.message.event || null;
-            reader.loadingImages = false;
-            Qt.callLater(win.readAround);
+        function onOpened(acc, id, json) {
+            for (const p of win.panesWith({ acct: acc, id: id })) if (p.reader.loadingNext || p.reader.loadingImages) win.showMessage(p, json);
         }
         function onConversationPrinted(error, notice) {
             win.flashText = error !== "" ? Facteur.tr("Not printed: %1").replace("%1", error) : notice;
@@ -1680,9 +1753,12 @@ ApplicationWindow {
         }
         function onActed(acc, operation, ids, json) {
             win.actProgress(operation, -1);
-            if (acc !== win.account && !win.unified)
-                return;
             const r = JSON.parse(json);
+            // A pane can hold a message of another account than the one listed
+            if (acc !== win.account && !win.unified) {
+                if (r.error) win.notice = win.errorText(r.error); else Facteur.countUnread(acc);
+                return;
+            }
             // The server's pages are offsets: once messages left, the next-page token skips some. Few rows left, and more
             // on the server: start the list again from the top (once the last change is done)
             const left = (operation === "trash" || operation === "archive" || operation === "spam") && win.nextToken !== "" && messages.count < 25 && win.actText === "";
@@ -1708,8 +1784,8 @@ ApplicationWindow {
             if (gone !== "") { Facteur.uiSet("catmap:" + gone, ""); Facteur.uiSet("tabs:" + gone, ""); }
             win.loadAccounts();
             messages.clear();
-            win.selectedId = "";
-            reader.summary = null;
+            for (const p of win.readerPanes) if (p.ref !== null && p.ref.acct === gone) p.clear();
+            win.clearOpen();
             win.refresh();
         }
         function onGoogleStarted(url) {
@@ -1730,6 +1806,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        split.start(firstPane);
         loadAccounts();
         // The window opens on Inbox > All: the inboxes of every account together
         if (accounts.length > 0) mailbox = "all";
@@ -1738,17 +1815,24 @@ ApplicationWindow {
         visit();
         refresh();
     }
-    onSelectedIdChanged: if (selectedId === "") reader.loadingNext = false
-    onAccountChanged: { readTabs(); category = "primary"; messages.clear(); selectedId = ""; reader.summary = null; if (mailbox.startsWith("label:") || mailbox.startsWith("folder:") || unified) mailbox = "inbox"; loadLabels(); visit(); refresh() }
-    onMailboxChanged: { readTabs(); messages.clear(); selectedId = ""; reader.summary = null; visit(); refresh() }
-    onCategoryTabsChanged: { messages.clear(); selectedId = ""; reader.summary = null; refresh() }
-    onCategoryChanged: { if (categoriesOn()) { messages.clear(); selectedId = ""; reader.summary = null; refresh() } }
-    onQueryChanged: { messages.clear(); selectedId = ""; reader.summary = null; visit(); refresh() }
+    onAccountChanged: { readTabs(); category = "primary"; messages.clear(); clearOpen(); if (mailbox.startsWith("label:") || mailbox.startsWith("folder:") || unified) mailbox = "inbox"; loadLabels(); visit(); refresh() }
+    onMailboxChanged: { readTabs(); messages.clear(); clearOpen(); visit(); refresh() }
+    onCategoryTabsChanged: { messages.clear(); clearOpen(); refresh() }
+    onCategoryChanged: { if (categoriesOn()) { messages.clear(); clearOpen(); refresh() } }
+    onQueryChanged: { messages.clear(); clearOpen(); visit(); refresh() }
 
     // Folds the sidebar to icons; not while a message is being written (Ctrl+B is Bold there)
     FiliSidebarState { id: sideState; windowWidth: win.width }
     Shortcut { sequence: "Ctrl+B"; enabled: !win.composing && !win.adding; onActivated: sideState.toggle() }
-    Shortcut { sequences: ["Ctrl+Q", "Ctrl+W"]; onActivated: win.quit() }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: win.quit() }
+    Shortcut { sequence: "Ctrl+W"; onActivated: win.closeActive() }
+    Shortcut { sequence: "Ctrl+Shift+D"; enabled: win.mainView && !win.composing; onActivated: win.splitPane(win.activePane, "right") }
+    Shortcut { sequence: "Ctrl+Shift+E"; enabled: win.mainView && !win.composing; onActivated: win.splitPane(win.activePane, "down") }
+    Shortcut { sequences: ["Ctrl+Shift+Return", "Ctrl+Shift+Enter"]; enabled: win.mainView && !win.composing; onActivated: split.toggleZoom() }
+    Shortcut { sequence: "Ctrl+Alt+Left"; enabled: win.mainView && !win.composing; onActivated: split.focusTowards("left") }
+    Shortcut { sequence: "Ctrl+Alt+Right"; enabled: win.mainView && !win.composing; onActivated: split.focusTowards("right") }
+    Shortcut { sequence: "Ctrl+Alt+Up"; enabled: win.mainView && !win.composing; onActivated: split.focusTowards("up") }
+    Shortcut { sequence: "Ctrl+Alt+Down"; enabled: win.mainView && !win.composing; onActivated: split.focusTowards("down") }
     // Take back the message just sent (a text field being edited keeps Ctrl+Z for itself)
     Shortcut { sequence: "Ctrl+Z"; enabled: win.lastPending !== null && win.lastPending.sendId !== "" && win.lastPending.due > 0; onActivated: win.undoSend() }
     // Keyboard: the three panes (F6 / Shift+F6 go round them, Alt+1 2 3 go straight), the tabs, the filter, the layout
@@ -2064,31 +2148,42 @@ ApplicationWindow {
                     height: panes.below ? FiliTheme.borderWidth : panes.height
                     color: FiliTheme.divider
                 }
-                Reader {
-                    id: reader
-                    onAct: operation => win.doAct(operation, win.selectedId)
-                    inTrash: win.inTrash
-                    canEmptyTrash: win.canEmptyTrash
-                    onEmptyTrash: win.askEmptyTrash(win.account)
-                    onReply: win.startCompose("reply")
-                    onForward: win.startCompose("forward")
-                    onReplyAll: win.startCompose("replyall")
-                    onUnsubscribe: url => Qt.openUrlExternally(url)
-                    onAddToAgenda: win.addToAgenda()
-                    onLeave: win.focusPane(1)
-                    onOpenAttachment: index => Facteur.openAttachment(win.selectedRef.acct, win.selectedRef.id, reader.attachments[index].attachmentId, reader.attachments[index].filename)
-                    onSaveAllAttachments: Facteur.saveAllAttachments(win.selectedRef.acct, win.selectedRef.id, JSON.stringify(reader.attachments.filter(a => !!a.attachmentId).map(a => ({ attachmentId: a.attachmentId, filename: a.filename }))))
-                    onSaveAttachment: index => Facteur.saveAttachment(win.selectedRef.acct, win.selectedRef.id, reader.attachments[index].attachmentId, reader.attachments[index].filename)
-                    onPageMenu: (x, y, link, image) => win.openPageMenu(x, y, link, image)
-                    onAddressMenu: (x, y, address, group) => win.openAddressMenu(x, y, address, group)
-                    onSenderMenu: (x, y) => win.openSenderMenu(x, y)
-                    onTrashSender: win.actSender("trash", win.selectedRef.acct, reader.summary ? reader.summary.from.email : "")
-                    onFilterSender: win.filterSender(reader.summary ? reader.summary.from.email : "")
-                    onLoadImages: { reader.loadingImages = true; Facteur.loadImages(win.selectedRef.acct, win.selectedRef.id) }
+                // The readers: one, or several that share this room
+                Item {
                     x: panes.below ? 0 : messageList.width + FiliTheme.borderWidth
                     y: panes.below ? messageList.height + FiliTheme.borderWidth : 0
-                    width: panes.below ? panes.width : panes.width - x
-                    height: panes.below ? panes.height - y : panes.height
+                    width: panes.width - x
+                    height: panes.height - y
+                    FiliSplitView {
+                        id: split
+                        anchors.fill: parent
+                        // The active pane says so with its caption; the others keep their colours
+                        dimmed: 1
+                        smallest: 200
+                        MailPane {
+                            id: firstPane
+                            win: win
+                        }
+                    }
+                    Component {
+                        id: paneComponent
+                        // `win` is given at the creation: written here, it would read itself
+                        MailPane {}
+                    }
+                    FiliPaneDrop {
+                        anchors.fill: parent
+                        z: 45
+                        view: split
+                        dragging: win.paneDrag !== null
+                        target: win.dropAt
+                        point: win.dragPoint
+                        label: win.paneDrag ? win.paneDrag.title : ""
+                    }
+                    FiliSplitDividers {
+                        anchors.fill: parent
+                        z: 40
+                        view: split
+                    }
                 }
             }
         }

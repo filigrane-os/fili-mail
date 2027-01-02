@@ -33,6 +33,7 @@ fn main() {
                 "qml/FiltersDialog.qml",
                 "qml/FolderTabDialog.qml",
                 "qml/AccountDialog.qml",
+                "qml/MailPane.qml",
                 "qml/MessageList.qml",
                 "qml/Reader.qml",
                 "qml/Compose.qml",

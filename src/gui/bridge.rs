@@ -382,7 +382,7 @@ pub mod qobject {
         #[cxx_name = "readAhead"]
         fn read_ahead(self: &Facteur, account: &QString, id: &QString);
         #[qsignal]
-        fn opened(self: Pin<&mut Facteur>, id: &QString, result: &QString);
+        fn opened(self: Pin<&mut Facteur>, account: &QString, id: &QString, result: &QString);
         // The same message with its remote pictures loaded (the user asked for them); answered by `opened`
         #[qinvokable]
         #[cxx_name = "loadImages"]
@@ -1852,7 +1852,13 @@ impl qobject::Facteur {
                 Ok(v) => v.to_string(),
                 Err(e) => error_json(e),
             };
-            let _ = qt.queue(move |f| f.opened(&QString::from(&id), &QString::from(&out)));
+            let _ = qt.queue(move |f| {
+                f.opened(
+                    &QString::from(&account),
+                    &QString::from(&id),
+                    &QString::from(&out),
+                );
+            });
         });
     }
 
@@ -1875,7 +1881,13 @@ impl qobject::Facteur {
                 Ok(v) => v.to_string(),
                 Err(e) => error_json(e),
             };
-            let _ = qt.queue(move |f| f.opened(&QString::from(&id), &QString::from(&out)));
+            let _ = qt.queue(move |f| {
+                f.opened(
+                    &QString::from(&account),
+                    &QString::from(&id),
+                    &QString::from(&out),
+                );
+            });
         });
     }
 

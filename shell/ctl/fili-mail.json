@@ -227,6 +227,45 @@
       "name": "filters",
       "label": "Filters…",
       "keys": "Ctrl+Alt+F"
+    },
+    {
+      "name": "split-right",
+      "label": "Split Right",
+      "keys": "Ctrl+Shift+D"
+    },
+    {
+      "name": "split-down",
+      "label": "Split Down",
+      "keys": "Ctrl+Shift+E"
+    },
+    {
+      "name": "close-pane",
+      "label": "Close Pane"
+    },
+    {
+      "name": "zoom-pane",
+      "label": "Zoom Pane",
+      "keys": "Ctrl+Shift+Return"
+    },
+    {
+      "name": "pane-left",
+      "label": "Focus Pane on the Left",
+      "keys": "Ctrl+Alt+Left"
+    },
+    {
+      "name": "pane-right",
+      "label": "Focus Pane on the Right",
+      "keys": "Ctrl+Alt+Right"
+    },
+    {
+      "name": "pane-up",
+      "label": "Focus Pane Above",
+      "keys": "Ctrl+Alt+Up"
+    },
+    {
+      "name": "pane-down",
+      "label": "Focus Pane Below",
+      "keys": "Ctrl+Alt+Down"
     }
   ],
   "views": [

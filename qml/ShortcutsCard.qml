@@ -8,6 +8,10 @@ FiliShortcutsCard {
         { title: Facteur.tr("Moving around"), rows: [
             ["F6 / Shift+F6", Facteur.tr("Next / previous pane")],
             ["Alt+1  Alt+2  Alt+3", Facteur.tr("Sidebar, list, reader")],
+            ["Ctrl+Shift+D  Ctrl+Shift+E", Facteur.tr("Split right, split down")],
+            ["Ctrl+Alt+← → ↑ ↓", Facteur.tr("Go to the split on that side")],
+            ["Ctrl+Shift+Enter", Facteur.tr("Zoom the split")],
+            ["Ctrl+W", Facteur.tr("Close the split, then the window")],
             ["Ctrl+F  /", Facteur.tr("Search (Enter starts it, Esc clears)")],
             ["Alt+←  Alt+→", Facteur.tr("Back / forward")],
             ["Ctrl+1 … Ctrl+5", Facteur.tr("Category tabs")],

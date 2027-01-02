@@ -19,6 +19,7 @@ Program name: `fili-mail`. Display name (alias): **Facteur** (`facteur` also wor
 - Infinite scroll, tick boxes, batch actions (read, star, archive, spam, trash), context menus, actions per sender.
 - Search (local index of the headers on IMAP, with a banner saying so), unread only, Empty Trash.
 - Preview beside the list, under it, or following the window size.
+- Panes: several messages open side by side, next to the list.
 
 **Reading**
 - HTML mail drawn by litehtml; remote pictures only on request; as sent or as text (Ctrl+Shift+H); block selection.

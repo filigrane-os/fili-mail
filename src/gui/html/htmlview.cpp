@@ -57,6 +57,10 @@ void HtmlView::setViewportY(qreal y) {
     update();
 }
 
+// Preformatted text wraps: one long line of code in a notification would otherwise widen the page, and the whole message
+// would be shrunk to an unreadable size to fit it
+static const char* const READER_CSS = "pre, pre * { white-space: pre-wrap !important; }";
+
 // A new page: parse it again (fonts and pictures belong to the document)
 void HtmlView::rebuild() {
     m_runs.clear();
@@ -67,7 +71,7 @@ void HtmlView::rebuild() {
     if (!m_html.isEmpty()) {
         m_container->setViewport(qMax(1, int(width())), qMax(1, int(height())));
         const QByteArray utf8 = m_html.toUtf8();
-        m_doc = litehtml::document::createFromString(utf8.constData(), m_container.get());
+        m_doc = litehtml::document::createFromString(utf8.constData(), m_container.get(), litehtml::master_css, READER_CSS);
     }
     relayout();
 }
