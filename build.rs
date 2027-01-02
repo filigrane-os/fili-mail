@@ -34,7 +34,6 @@ fn main() {
                 "qml/FolderTabDialog.qml",
                 "qml/AccountDialog.qml",
                 "qml/MailPane.qml",
-                "qml/MailView.qml",
                 "qml/MessageList.qml",
                 "qml/Reader.qml",
                 "qml/Compose.qml",

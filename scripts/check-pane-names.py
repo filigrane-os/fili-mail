@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The window reads its active pane through `view`, `reader`, `messageList`... A component that has a property of the same name
-hides them from the bindings written inside it in Main.qml (qmllint says nothing): those must say `win.view`."""
+"""The window reads its active pane through properties such as `reader`. A component that has a property of the same name
+hides them from the bindings written inside it in Main.qml (qmllint says nothing): those must say `win.reader`."""
 import pathlib, re, sys
 qml = pathlib.Path(__file__).resolve().parent.parent / "qml"
 main = re.sub(r"(?<!:)//.*", "", (qml / "Main.qml").read_text())

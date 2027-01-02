@@ -2,9 +2,8 @@
 
 ## Unreleased
 
-- Panes: several mail views side by side in the window, each with its own folder, search, list and message. Split Right (Ctrl+Shift+D), Split Down (Ctrl+Shift+E), Zoom Pane (Ctrl+Shift+Enter), Ctrl+Alt+arrows to go from one to the other, in the new Panes menu and in the tools at the top right of a pane; a pane is moved with its grip.
+- Panes: several messages side by side, next to the one list. A message chosen in the list opens in the active pane; the others keep theirs, also in another folder. Split Right (Ctrl+Shift+D), Split Down (Ctrl+Shift+E), Zoom Pane (Ctrl+Shift+Enter), Ctrl+Alt+arrows to go from one to the other, in the new Panes menu and in the tools at the top right of a pane; a pane is moved with its grip.
 - Ctrl+W closes the active pane when there are several, else the window.
-- "Automatic" preview follows the width of the pane: beside the list when there is room, under it otherwise.
 
 ## 1.25.0
 

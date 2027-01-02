@@ -1,32 +1,28 @@
 # Panes in Facteur
 
-The window shows one or several mail views side by side (kit fili-ui: `FiliSplitView`, `FiliSplitDividers`,
-`FiliPaneTools`, `FiliPaneDrop`), with the same commands and keys as Casier and Aéroport. Facteur has no tabs of its own:
-the band over the list keeps the Gmail categories and the folders pinned with "+", and follows the active pane.
+The window has one message list, and one or several readers beside it (or under it) (kit fili-ui: `FiliSplitView`,
+`FiliSplitDividers`, `FiliPaneTools`, `FiliPaneDrop`), with the same commands and keys as Casier and Aéroport.
 
 ## Model
 
-- **A pane is a mail view**: an account (or the unified inbox), a mailbox, a Gmail category, a search, its own list,
-  selection, scroll and reader. One pane = the window as it always was: no caption, nothing added but the pane tools
-  while the pointer is over it.
-- `qml/MailView.qml` holds what a pane lists and its requests; `qml/MailPane.qml` holds a view with its caption, its
-  `MessageList` and its `Reader`.
-- The sidebar, the header, the footer, the band and the commands act on the **active pane**: the last one clicked or
-  given the keyboard. `Main.qml` reads it through `view`, `messageList` and `reader` (`scripts/check-pane-names.py`: a
-  component with a property of the same name hides them).
-- A new pane opens on the same place as the one it is split from. The first pane belongs to the window: closed, it is
-  emptied and kept aside, and the next split uses it again.
-- Where the reader sits is decided per pane: automatic puts it under the list in a pane too narrow for both.
+- **A pane is a reader** and the message it shows (`qml/MailPane.qml`). The list, the mailbox, the tabs, the search and the
+  ticked messages belong to the window: splitting does not touch them.
+- **A message chosen in the list opens in the active pane**: the last one clicked or given the keyboard. Its caption has the
+  accent line and the subject in bold. The list marks the message of the active pane.
+- A new pane is empty and active, with the keyboard on the list: the next message chosen opens there.
+- Another mailbox or a search clears the active pane, as it does with one reader; the other panes keep their message.
+- One pane = the window as it always was: no caption, only the pane tools while the pointer is over the reader.
+- The first pane belongs to the window: closed, it is cleared and kept aside, and the next split uses it again.
 
-## Answers and changes
+## Messages
 
-- `listed` answers go to the pane whose generation they carry (one counter for the window).
-- `opened` carries the account and the id: every pane with this message selected shows it. What to do once it is there
-  (reply, copy its link) is kept by the pane that asked (`pendingCompose`).
-- A change made in one pane shows in the others: read and star at once (`MailView.mirror`), messages moved once the
-  server has answered (`onActed` refreshes the lists on screen).
+- A pane keeps its message as `ref` ({acct, id}), since it may not be in the list any more. `rowIdOf` gives the id the list
+  would use; `selectedId` and `reader` in `Main.qml` are those of the active pane.
+- `opened` carries the account and the id: the panes waiting for that message show it. What to do once it is there (reply,
+  copy its link) is kept by the pane that asked (`pendingCompose`).
+- Read and star show in every pane with the message. A message moved (archive, trash, spam) leaves them; in the active pane
+  the next one of the list takes its place, when it was in the list.
 
 ## Not done
 
 - The panes are not kept between sessions.
-- Dragging messages from a pane to the mailbox of another one.
