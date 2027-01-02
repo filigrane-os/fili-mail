@@ -15,6 +15,7 @@ fn request() -> SendRequest {
         body: "Line one\nLine two\n".into(),
         html: String::new(),
         attachments: vec![],
+        inline: Vec::new(),
         execute: false,
         send_id: None,
         draft_id: String::new(),
@@ -524,4 +525,61 @@ fn a_server_draft_needs_no_recipient_and_a_sent_message_names_the_draft_it_repla
     request.draft_id = "message-id".into();
     let sent = send::prepare(&request, &identities()).unwrap();
     assert_eq!(sent.payload(0, "seed").unwrap()["draftId"], "message-id");
+}
+
+#[test]
+fn pictures_of_the_text_go_out_under_their_content_id() {
+    use base64::Engine;
+    use mailparse::MailHeaderMap;
+    if tests::isolated() {
+        return;
+    }
+    let fixture = tests::account_fixture(
+        json!({"version":1,"activeId":"a@example.org","accounts":[{"email":"a@example.org"}]}),
+    );
+    let picture = fixture.root.join("plan.png");
+    std::fs::write(&picture, "pixels").unwrap();
+    let file = |path: &std::path::Path, name: &str| AttachmentInput {
+        path: path.to_path_buf(),
+        name: name.into(),
+        size: 6,
+    };
+    let mut request = request();
+    request.html = "<p>See <img src=\"cid:image1@filigrane\"></p>".into();
+    request.inline = vec![("image1@filigrane".into(), file(&picture, "plan.png"))];
+    for attached in [false, true] {
+        if attached {
+            request.attachments = vec![file(&picture, "copy.png")];
+        }
+        let payload = send::prepare(&request, &identities())
+            .unwrap()
+            .payload(0, "test")
+            .unwrap();
+        let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(payload["raw"].as_str().unwrap())
+            .unwrap();
+        let mail = mailparse::parse_mail(&bytes).unwrap();
+        let related = if attached { &mail.subparts[0] } else { &mail };
+        assert_eq!(related.ctype.mimetype, "multipart/related");
+        assert_eq!(related.subparts.len(), 2);
+        let text = &related.subparts[0];
+        assert_eq!(text.ctype.mimetype, "multipart/alternative");
+        assert_eq!(text.subparts.len(), 2);
+        assert!(text.subparts[1].get_body().unwrap().contains("cid:image1"));
+        let image = &related.subparts[1];
+        assert_eq!(image.ctype.mimetype, "image/png");
+        assert_eq!(
+            image.headers.get_first_value("Content-ID").unwrap(),
+            "<image1@filigrane>"
+        );
+        assert_eq!(image.get_body_raw().unwrap(), b"pixels");
+    }
+    // The reader gives no type to a file that is not a picture, nor a header to a name
+    request.attachments.clear();
+    request.inline = vec![("image1@filigrane".into(), file(&picture, "plan.svg"))];
+    assert!(send::prepare(&request, &identities()).is_err());
+    for cid in ["", "a b", "a>\r\nBcc: x", "é"] {
+        request.inline = vec![(cid.into(), file(&picture, "plan.png"))];
+        assert!(send::prepare(&request, &identities()).is_err(), "{cid:?}");
+    }
 }

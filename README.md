@@ -25,6 +25,7 @@ Program name: `fili-mail`. Display name (alias): **Facteur** (`facteur` also wor
 - Menu on every address; attachments opened, saved one by one or all.
 
 **Writing**
+- Messages written with the block editor of Carnet: headings, lists, tables, colours, pictures in the text, from "/" or Markdown.
 - Several drafts in tabs, autosaved; drafts on the server with their attachments (Gmail, IMAP).
 - Rich text (bold, italic, underline, alignment) or plain text, sent as text + HTML.
 - Reply (the quoted message behind "…"), reply all, forward, Cc and Bcc, threading headers.

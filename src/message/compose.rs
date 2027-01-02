@@ -333,40 +333,64 @@ fn alternative(lines: &mut Vec<String>, body: &str, html: &str, boundary: &str) 
     text_part(lines, "text/html", html);
     lines.push(format!("--{boundary}--"));
 }
+/// The text and the pictures it shows (`cid:`), as one `multipart/related`; the text alone without pictures.
+fn related(
+    lines: &mut Vec<String>,
+    parts: &[Value],
+    boundary: &str,
+    text: impl FnOnce(&mut Vec<String>, &str),
+) -> Result<()> {
+    if parts.is_empty() {
+        text(lines, boundary);
+        return Ok(());
+    }
+    lines.extend([
+        format!(
+            "Content-Type: multipart/related; boundary=\"{boundary}\"; type=\"multipart/alternative\""
+        ),
+        String::new(),
+        format!("--{boundary}"),
+    ]);
+    text(lines, &nested(boundary));
+    for part in parts {
+        let mime = mime_type(field(part, "mimeType"));
+        let cid = header(field(part, "cid"))?;
+        if cid.is_empty() || cid.chars().any(|c| c.is_whitespace() || "<>".contains(c)) {
+            return Err("invalid_inline_image");
+        }
+        let disposition = match field(part, "filename") {
+            "" => "inline".to_owned(),
+            name => format!("inline; filename={}", phrase(name)?),
+        };
+        lines.extend([
+            format!("--{boundary}"),
+            format!("Content-Type: {mime}"),
+            "Content-Transfer-Encoding: base64".into(),
+            format!("Content-ID: <{cid}>"),
+            format!("Content-Disposition: {disposition}"),
+            String::new(),
+            base64(&attachment_bytes(field(part, "data"))?),
+        ]);
+    }
+    lines.push(format!("--{boundary}--"));
+    Ok(())
+}
 fn body_part(lines: &mut Vec<String>, v: &Value, boundary: &str) -> Result<()> {
     let body = field(v, "body");
     let rtl = super::direction::strong_direction(body) == "rtl";
     // Written as HTML: the typed HTML and its text version go out together
     if !field(v, "bodyHtml").is_empty() {
-        alternative(lines, body, field(v, "bodyHtml"), boundary);
+        let parts = v["inline"].as_array().map_or(&[][..], Vec::as_slice);
+        related(lines, parts, boundary, |lines, boundary| {
+            alternative(lines, body, field(v, "bodyHtml"), boundary);
+        })?;
     } else if !field(v, "signatureHtml").is_empty() {
         let swapped = super::signature::inline_parts(field(v, "signatureHtml"), "sig");
         let parts = swapped["parts"].as_array().ok_or("invalid_signature")?;
         let html = signed_html(body, field(v, "signature"), field(&swapped, "html"), rtl);
-        let alt = nested(boundary);
-        if !parts.is_empty() {
-            lines.extend([format!("Content-Type: multipart/related; boundary=\"{boundary}\"; type=\"multipart/alternative\""),String::new(),format!("--{boundary}")]);
-        }
-        alternative(lines, body, &html, &alt);
-        for part in parts {
-            let mime = mime_type(field(part, "mimeType"));
-            let cid = header(field(part, "cid"))?;
-            if cid.chars().any(|c| c.is_whitespace() || "<>".contains(c)) {
-                return Err("invalid_signature");
-            }
-            lines.extend([
-                format!("--{boundary}"),
-                format!("Content-Type: {mime}"),
-                "Content-Transfer-Encoding: base64".into(),
-                format!("Content-ID: <{cid}>"),
-                "Content-Disposition: inline".into(),
-                String::new(),
-                base64(&attachment_bytes(field(part, "data"))?),
-            ]);
-        }
-        if !parts.is_empty() {
-            lines.push(format!("--{boundary}--"));
-        }
+        related(lines, parts, boundary, |lines, boundary| {
+            alternative(lines, body, &html, boundary);
+        })?;
     } else if rtl {
         let html = format!(
             "<html><body dir=\"rtl\">{}</body></html>",

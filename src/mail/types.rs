@@ -144,6 +144,8 @@ pub struct SendRequest {
     /// HTML version of the body (empty: plain text only); `body` is then its text alternative
     pub html: String,
     pub attachments: Vec<AttachmentInput>,
+    /// Pictures the HTML shows, each under its Content-ID (`cid:` in `html`)
+    pub inline: Vec<(String, AttachmentInput)>,
     pub execute: bool,
     pub send_id: Option<String>,
     /// Server draft of this message, removed once it is delivered (empty: none)
@@ -351,6 +353,23 @@ impl TryFrom<&Value> for ActRequest {
     }
 }
 
+fn attachment_input(object: &Map<String, Value>) -> Result<AttachmentInput, &'static str> {
+    let text = |key: &str| {
+        object
+            .get(key)
+            .and_then(Value::as_str)
+            .ok_or("invalid_params")
+    };
+    Ok(AttachmentInput {
+        path: PathBuf::from(text("path")?),
+        name: text("name")?.to_owned(),
+        size: object
+            .get("size")
+            .and_then(Value::as_u64)
+            .ok_or("invalid_params")?,
+    })
+}
+
 impl TryFrom<&Value> for SendRequest {
     type Error = &'static str;
 
@@ -367,6 +386,7 @@ impl TryFrom<&Value> for SendRequest {
                 "body",
                 "html",
                 "attachments",
+                "inline",
                 "execute",
                 "sendId",
                 "draftId",
@@ -384,27 +404,24 @@ impl TryFrom<&Value> for SendRequest {
                 .as_array()
                 .ok_or("invalid_params")?
                 .iter()
-                .map(|value| {
-                    let object = params_object(value, &["path", "name", "size"])?;
-                    let path = object
-                        .get("path")
-                        .and_then(Value::as_str)
-                        .ok_or("invalid_params")?;
-                    let name = object
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .ok_or("invalid_params")?;
-                    let size = object
-                        .get("size")
-                        .and_then(Value::as_u64)
-                        .ok_or("invalid_params")?;
-                    Ok::<AttachmentInput, &'static str>(AttachmentInput {
-                        path: PathBuf::from(path),
-                        name: name.to_owned(),
-                        size,
-                    })
-                })
+                .map(|value| attachment_input(params_object(value, &["path", "name", "size"])?))
                 .collect::<Result<Vec<_>, _>>()?,
+            None => Vec::new(),
+        };
+        let inline = match object.get("inline") {
+            Some(values) => values
+                .as_array()
+                .ok_or("invalid_params")?
+                .iter()
+                .map(|value| {
+                    let object = params_object(value, &["cid", "path", "name", "size"])?;
+                    let cid = object
+                        .get("cid")
+                        .and_then(Value::as_str)
+                        .ok_or("invalid_params")?;
+                    Ok((cid.to_owned(), attachment_input(object)?))
+                })
+                .collect::<Result<Vec<_>, &'static str>>()?,
             None => Vec::new(),
         };
         Ok(Self {
@@ -417,6 +434,7 @@ impl TryFrom<&Value> for SendRequest {
             body: optional_string(object, "body", "")?,
             html: optional_string(object, "html", "")?,
             attachments,
+            inline,
             execute: execute(object)?,
             in_reply_to: optional_string(object, "inReplyTo", "")?,
             references: optional_string(object, "references", "")?,
