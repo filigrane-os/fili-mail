@@ -61,6 +61,19 @@
       ]
     },
     {
+      "label": "Panes",
+      "children": [
+        { "label": "Split Right", "keys": "Ctrl+Shift+D", "exec": "fili-mail ctl --pid %pid action split-right" },
+        { "label": "Split Down", "keys": "Ctrl+Shift+E", "exec": "fili-mail ctl --pid %pid action split-down" },
+        { "label": "Close Pane", "exec": "fili-mail ctl --pid %pid action close-pane" },
+        { "label": "Zoom Pane", "keys": "Ctrl+Shift+Return", "exec": "fili-mail ctl --pid %pid action zoom-pane" },
+        { "label": "Focus Pane on the Left", "keys": "Ctrl+Alt+Left", "exec": "fili-mail ctl --pid %pid action pane-left" },
+        { "label": "Focus Pane on the Right", "keys": "Ctrl+Alt+Right", "exec": "fili-mail ctl --pid %pid action pane-right" },
+        { "label": "Focus Pane Above", "keys": "Ctrl+Alt+Up", "exec": "fili-mail ctl --pid %pid action pane-up" },
+        { "label": "Focus Pane Below", "keys": "Ctrl+Alt+Down", "exec": "fili-mail ctl --pid %pid action pane-down" }
+      ]
+    },
+    {
       "label": "Mailbox",
       "children": [
         { "label": "Refresh", "keys": "F5", "exec": "fili-mail ctl --pid %pid action refresh" },

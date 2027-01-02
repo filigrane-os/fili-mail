@@ -75,6 +75,26 @@ Item {
     // Places visited (account, mailbox, search) for the back and forward buttons
     property var history: []
 
+    // Everything of a place at once (a new pane on the place of another): one visit, one refresh
+    property bool settling: false
+    function open(place) {
+        settling = true;
+        account = place.account;
+        mailbox = place.mailbox;
+        category = place.category;
+        query = place.query;
+        unreadOnly = place.unreadOnly;
+        settling = false;
+        history = [];
+        hindex = -1;
+        restart();
+        visit();
+    }
+    function place() { return { account: account, mailbox: mailbox, category: category, query: query, unreadOnly: unreadOnly }; }
+    // Nothing shown any more; `restart` lists again after it
+    function empty() { messages.clear(); selectedId = ""; cleared(); }
+    function restart() { empty(); refresh(); }
+
     property int hindex: -1
 
     property bool navigating: false
@@ -135,7 +155,7 @@ Item {
 
     // Only unread messages (the list is filtered when loaded); toggled from the header
     property bool unreadOnly: false
-    onUnreadOnlyChanged: { messages.clear(); selectedId = ""; refresh() }
+    onUnreadOnlyChanged: { if (settling) return; messages.clear(); selectedId = ""; refresh() }
 
     // Counts the changes of the rows: bindings that read rows by position depend on it
     property int listRev: 0
@@ -144,9 +164,9 @@ Item {
         target: view.messages
         function onDataChanged() { view.updateUnreadTotal() }
         function onRowsInserted() { view.updateUnreadTotal(); view.listRev++ }
-        function onRowsRemoved() { view.updateUnreadTotal(); view.listRev++ }
+        function onRowsRemoved() { view.updateUnreadTotal(); view.recount(); view.listRev++ }
         function onRowsMoved() { view.listRev++ }
-        function onModelReset() { view.updateUnreadTotal(); view.listRev++ }
+        function onModelReset() { view.updateUnreadTotal(); view.recount(); view.listRev++ }
     }
 
     function unreadCount() {
@@ -410,9 +430,9 @@ Item {
         if (unified) {
             nextToken = "";
             loadingMore = false;
-            checkedCount = 0;
+            recount();
             checkAnchor = -1;
-            win.countUnread();
+            Qt.callLater(win.countUnread);
             loading = true;
             listError = "";
             unifiedAnswered = ({});
@@ -454,14 +474,34 @@ Item {
         nextToken = "";
         autoPages = 0;
         loadingMore = false;
-        checkedCount = 0;
+        recount();
         checkAnchor = -1;
         if (account === "")
             return;
-        win.countUnread();
+        // Several panes refreshed together count once
+        Qt.callLater(win.countUnread);
         loading = true;
         listError = "";
         Facteur.list(account, listBox(), sentQuery(account, listQuery()), "", listGen);
+    }
+
+    // A change made in another pane to messages also listed here ({acct, id} each). Read and star show at once. Messages that
+    // moved leave a search at once (searching again would lose the place); the other lists are refreshed when the server
+    // has answered (Main.qml, onActed).
+    function mirror(operation, refs) {
+        const moved = operation === "archive" || operation === "trash" || operation === "spam";
+        if (moved && query === "") return;
+        for (const r of refs) {
+            if (!unified && r.acct !== account) continue;
+            const id = unified ? r.acct + win.sep + r.id : r.id, i = rowOf(id);
+            if (i < 0) continue;
+            if (moved) {
+                messages.remove(i);
+                if (selectedId === id) { selectedId = ""; cleared(); }
+            } else if (operation === "read" || operation === "unread") messages.setProperty(i, "unread", operation === "unread");
+            else if (operation === "star" || operation === "unstar") messages.setProperty(i, "starred", operation === "star");
+        }
+        recount();
     }
 
     function rowOf(id) {
@@ -471,13 +511,13 @@ Item {
         return -1;
     }
 
-    onAccountChanged: { win.readTabs(); category = "primary"; messages.clear(); selectedId = ""; cleared(); if (mailbox.startsWith("label:") || mailbox.startsWith("folder:") || unified) mailbox = "inbox"; win.loadLabels(); visit(); refresh() }
+    onAccountChanged: { if (settling) return; win.readTabs(); category = "primary"; messages.clear(); selectedId = ""; cleared(); if (mailbox.startsWith("label:") || mailbox.startsWith("folder:") || unified) mailbox = "inbox"; win.loadLabels(); visit(); refresh() }
 
-    onMailboxChanged: { win.readTabs(); messages.clear(); selectedId = ""; cleared(); visit(); refresh() }
+    onMailboxChanged: { if (settling) return; win.readTabs(); messages.clear(); selectedId = ""; cleared(); visit(); refresh() }
 
-    onCategoryChanged: { if (categoriesOn()) { messages.clear(); selectedId = ""; cleared(); refresh() } }
+    onCategoryChanged: { if (!settling && categoriesOn()) { messages.clear(); selectedId = ""; cleared(); refresh() } }
 
-    onQueryChanged: { messages.clear(); selectedId = ""; cleared(); visit(); refresh() }
+    onQueryChanged: { if (settling) return; messages.clear(); selectedId = ""; cleared(); visit(); refresh() }
 
     // Whether an answer is for this list: one asked before the last refresh (another mailbox, tab or filter) is for none
     function awaits(generation) { return generation < 0 ? -generation === contentGen : generation === listGen; }

@@ -454,5 +454,20 @@
  "unless": "sauf si",
  "weeks": "semaines",
  "Include old mail already read": "Inclure les anciens mails déjà lus",
- "A message already read counts its delay from its own date: old mail is sorted at once.": "Un message déjà lu compte son délai depuis sa propre date : les anciens mails sont triés aussitôt."
+ "A message already read counts its delay from its own date: old mail is sorted at once.": "Un message déjà lu compte son délai depuis sa propre date : les anciens mails sont triés aussitôt.",
+ "Split Right": "Scinder à droite",
+ "Split Down": "Scinder en bas",
+ "Close Pane": "Fermer le volet",
+ "Zoom Pane": "Agrandir le volet",
+ "Focus Pane on the Left": "Volet de gauche",
+ "Focus Pane on the Right": "Volet de droite",
+ "Focus Pane Above": "Volet du haut",
+ "Focus Pane Below": "Volet du bas",
+ "Panes": "Volets",
+ "Split right, split down": "Scinder à droite, scinder en bas",
+ "Go to the split on that side": "Aller au volet de ce côté",
+ "Zoom the split": "Agrandir le volet",
+ "Close the split, then the window": "Fermer le volet, puis la fenêtre",
+ "Move Pane": "Déplacer le volet",
+ "New Tab": "Nouvel onglet"
 }

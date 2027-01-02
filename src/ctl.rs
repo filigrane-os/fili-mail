@@ -63,6 +63,14 @@ pub const ACTIONS: &[&str] = &[
     "attention",
     "attention-clear",
     "filters",
+    "split-right",
+    "split-down",
+    "close-pane",
+    "zoom-pane",
+    "pane-left",
+    "pane-right",
+    "pane-up",
+    "pane-down",
 ];
 
 fn dir() -> Option<PathBuf> {
