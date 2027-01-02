@@ -6,6 +6,14 @@
 - Ctrl+W closes the active pane when there are several, else the window.
 - "Automatic" preview follows the width of the pane: beside the list when there is room, under it otherwise.
 
+## 1.25.0
+
+- Messages are written with the block editor of Carnet: "/" opens the list of blocks (headings, lists, quotes, tables, columns...), Markdown works as it is typed, and a selection shows its formatting bar. It replaces the former bar; underlining and the alignment buttons are gone, the alignment of a block is in its menu.
+- Pictures in the text: pasted, or chosen from "/". A HEY account sends them as attached files.
+- A forwarded message is shown under the text and sent as it was received, its layout included.
+- "Text" still sends plain text only. Going back to "HTML" finds the formatting again when the text was not changed.
+- A draft already written in HTML with an earlier version opens in the former editor.
+
 ## 1.24.1
 
 - Menus: one taller than the window scrolls, a submenu without room beside its menu takes its place with a row to go back,

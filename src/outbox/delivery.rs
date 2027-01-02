@@ -10,6 +10,15 @@ struct HeyAttachments {
     paths: Vec<Value>,
 }
 
+/// HEY's CLI sends the text alone: a picture of the message goes with the files, it is not lost.
+fn sent_as_file(disposition: &mailparse::ParsedContentDisposition, mimetype: &str) -> bool {
+    use mailparse::DispositionType::{Attachment, Inline};
+    disposition.disposition == Attachment
+        || disposition.disposition == Inline
+            && mimetype.starts_with("image/")
+            && disposition.params.contains_key("filename")
+}
+
 impl HeyAttachments {
     fn from_raw(raw: &str) -> Result<Self, &'static str> {
         fn collect(
@@ -22,7 +31,7 @@ impl HeyAttachments {
                 return Err("outbox_invalid_payload");
             }
             let disposition = mail.get_content_disposition();
-            if disposition.disposition == mailparse::DispositionType::Attachment {
+            if sent_as_file(&disposition, &mail.ctype.mimetype) {
                 let name = crate::message::content::decoded_header(
                     disposition
                         .params
@@ -260,5 +269,17 @@ mod attachment_tests {
     fn hey_rejects_mime_filename_traversal_before_writing() {
         let payload = crate::message::compose::build(&json!({"body":"body","attachments":[{"filename":"../escape","data":STANDARD.encode(b"bad") }]})).unwrap();
         assert!(HeyAttachments::from_raw(payload["raw"].as_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn hey_gets_the_pictures_of_the_text_as_files() {
+        let payload = crate::message::compose::build(&json!({"body":"body","bodyHtml":"<img src=\"cid:image1@filigrane\">","inline":[{"cid":"image1@filigrane","filename":"plan.png","mimeType":"image/png","data":STANDARD.encode(b"pixels") }]})).unwrap();
+        let staged = HeyAttachments::from_raw(payload["raw"].as_str().unwrap()).unwrap();
+        let paths = staged.paths();
+        assert_eq!(paths.as_array().unwrap().len(), 1);
+        assert_eq!(
+            std::fs::read(paths[0]["path"].as_str().unwrap()).unwrap(),
+            b"pixels"
+        );
     }
 }

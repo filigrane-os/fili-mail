@@ -21,7 +21,7 @@ TARGET_DIR ?= $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),target)
 QMAKE ?= $(firstword $(wildcard /usr/lib/qt6/bin/qmake6 /usr/lib64/qt6/bin/qmake6 /usr/lib/qt6/bin/qmake /usr/lib64/qt6/bin/qmake) $(shell command -v qmake6 qmake-qt6 2>/dev/null))
 export QMAKE
 
-.PHONY: all build check dev run test install install-data uninstall
+.PHONY: all build check dev run test install install-data uninstall test-compose
 
 all: build
 
@@ -75,6 +75,17 @@ uninstall:
 
 dev:
 	$(CARGO) build --profile fast
+
+# The message card driven by a script, without a screen (tests/compose/Main.qml). Its own folders, clipboard and no
+# session bus: an open window of Facteur and its drafts are neither reached nor touched.
+T = $(abspath $(TARGET_DIR))/test-compose
+test-compose: dev
+	@rm -rf $(T) && mkdir -p $(T)/run $(T)/home $(T)/bin && chmod 700 $(T)/run
+	@python3 -I tests/compose/picture.py $(T)/picture.png
+	@printf '#!/bin/sh\ncase "$$1" in --list-types) echo image/png;; *) cat %s;; esac\n' '$(T)/picture.png' > $(T)/bin/wl-paste && chmod +x $(T)/bin/wl-paste
+	PATH=$(T)/bin:$$PATH HOME=$(T)/home XDG_RUNTIME_DIR=$(T)/run XDG_STATE_HOME=$(T)/state XDG_CONFIG_HOME=$(T)/config \
+	XDG_CACHE_HOME=$(T)/cache DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent FILI_LANG=en QT_QPA_PLATFORM=offscreen \
+	QT_QUICK_BACKEND=software FILI_QML_DIR=$(CURDIR)/tests/compose timeout 90 $(TARGET_DIR)/fast/fili-mail
 
 run:
 	@test -x $(TARGET_DIR)/fast/fili-mail || { echo "build first (make dev)" >&2; exit 1; }
